@@ -1,3 +1,4 @@
+/* Aufmaß & Grundriss Planer | Version: v005-Gemini */
 :root {
   --bg-dark: #0f172a;
   --bg-panel: #1e293b;
@@ -31,7 +32,6 @@ html, body {
   flex-direction: column;
 }
 
-/* Header */
 .topbar {
   display: flex;
   align-items: center;
@@ -71,6 +71,25 @@ html, body {
   flex: 1;
 }
 
+.title-badge-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.version-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .project-title-wrap input {
   background: transparent;
   border: none;
@@ -78,6 +97,7 @@ html, body {
   font-size: 15px;
   font-weight: 700;
   width: 100%;
+  min-width: 0;
   outline: none;
   user-select: text;
 }
@@ -126,7 +146,6 @@ html, body {
   border-color: var(--accent);
 }
 
-/* Metrics Bar */
 .metrics-bar {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -171,7 +190,6 @@ html, body {
   color: #fdba74;
 }
 
-/* Canvas Area */
 .canvas-wrapper {
   position: relative;
   flex: 1;
@@ -220,7 +238,6 @@ html, body {
   border-color: #0f172a;
 }
 
-/* Selection Bar */
 .selection-bar {
   position: absolute;
   bottom: 12px;
@@ -273,7 +290,6 @@ html, body {
   background: var(--danger);
 }
 
-/* Bottom Toolbar */
 .toolbar {
   background: var(--bg-panel);
   border-top: 1px solid var(--border);
@@ -318,7 +334,6 @@ html, body {
   color: #fff;
 }
 
-/* Modals */
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -354,6 +369,10 @@ html, body {
 .modal-card h3 {
   font-size: 17px;
   margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .modal-hint {

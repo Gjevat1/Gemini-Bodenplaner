@@ -1,12 +1,16 @@
+/**
+ * Aufmaß & Grundriss Planer
+ * Version: v005-Gemini
+ * Erstellt mit Gemini
+ */
 (() => {
-  // --- Konfiguration & Maßstab ---
+  const APP_VERSION = "v005-Gemini";
   const SNAP_STEP = 10; // 10 cm Rasterfang
   const GRID_MAJOR = 100; // 100 cm = 1 m
   const GRID_MINOR = 50;  // 50 cm = 0,5 m
-  const STORAGE_KEY = "aufmass_planer_projects_v4";
-  const AUTOSAVE_KEY = "aufmass_planer_autosave_v4";
+  const STORAGE_KEY = "aufmass_planer_projects_v005";
+  const AUTOSAVE_KEY = "aufmass_planer_autosave_v005";
 
-  // Typ-Kataloge für Wände, Türen & Fenster
   const WALL_TYPES = [
     { id: "wall", label: "Massivwand / Außenwand", thickCm: 25, dash: false, isPartition: false },
     { id: "partition", label: "Trennwand (Ständer / Leichtbau)", thickCm: 12, dash: true, isPartition: true }
@@ -31,51 +35,45 @@
   const ctx = canvas.getContext("2d");
   const wrapper = document.getElementById("canvasWrapper");
 
-  // --- App-Zustand ---
   let state = {
     id: "proj_" + Date.now(),
+    version: APP_VERSION,
     name: "Baustelle / Raum 1",
     defaultWallThickness: 25,
     defaultWallType: "wall",
     defaultDoorType: "door-in",
     defaultWindowType: "win-standard",
-    walls: [],     // { id, x1, y1, x2, y2, thicknessCm, wallType }
-    openings: [],  // { id, type: 'door'|'window', subType, wallId, t: 0..1, widthCm, flip: 0..3 }
-    notes: [],     // { id, x, y, text } in cm
+    walls: [],
+    openings: [],
+    notes: [],
     pattern: "none"
   };
 
   let undoStack = [];
 
-  // Kamera / Viewport
   let view = {
     offsetX: 0,
     offsetY: 0,
     scale: 0.85
   };
 
-  // Interaktions-Status
   let currentTool = "wall";
   let snapEnabled = true;
   let showAllDimensions = true;
   let isDrawing = false;
   let drawStart = null;
   let drawCurrent = null;
-  let selectedItem = null; // { kind: 'wall'|'opening'|'note', id }
+  let selectedItem = null;
   let draggingOpening = null;
   let draggingNote = null;
   let pointerDownPos = null;
   let pointerMoved = false;
-
-  // Modal-Modus
   let modalMode = null;
 
-  // Pinch-Zoom & Pan
   let activePointers = new Map();
   let lastPinchDist = null;
   let lastPanCenter = null;
 
-  // --- Initialisierung ---
   function init() {
     loadAutosaveIfExists();
     resizeCanvas();
@@ -88,11 +86,11 @@
 
   function loadAutosaveIfExists() {
     try {
-      const raw = localStorage.getItem(AUTOSAVE_KEY);
+      const raw = localStorage.getItem(AUTOSAVE_KEY) || localStorage.getItem("aufmass_planer_autosave_v4");
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.walls) && parsed.walls.length > 0) {
-          state = Object.assign(state, parsed);
+          state = Object.assign(state, parsed, { version: APP_VERSION });
           document.getElementById("projectName").value = state.name || "Baustelle / Raum 1";
         }
       }
@@ -101,6 +99,7 @@
 
   function saveAutosave() {
     try {
+      state.version = APP_VERSION;
       localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(state));
     } catch {}
   }
@@ -127,7 +126,6 @@
 
   window.addEventListener("resize", resizeCanvas);
 
-  // --- Koordinaten-Transformation ---
   function screenToWorld(sx, sy) {
     return {
       x: (sx - view.offsetX) / view.scale,
@@ -185,7 +183,6 @@
     saveAutosave();
   }
 
-  // --- Typ-Helfer ---
   function getWallTypeMeta(w) {
     const id = w.wallType || (getWallThickness(w) <= 15 ? "partition" : "wall");
     return WALL_TYPES.find(t => t.id === id) || WALL_TYPES[0];
@@ -237,79 +234,174 @@
     };
   }
 
-  // --- Automatische Raumerkennung: Alle geschlossenen Räume (auch abgetrennte!) finden ---
-  function findAllClosedRooms() {
-    if (state.walls.length < 3) return [];
-    const key = (x, y) => `${Math.round(x)},${Math.round(y)}`;
-    const adj = new Map();
+  // --- Saubere Raumerkennung (v005-Gemini): Teilt T-Kreuzungen & findet nur einzelne Raumzellen ---
+  function buildPlanarSegments() {
+    const eps = 3;
+    const splitPointsByWall = state.walls.map(w => [
+      { x: w.x1, y: w.y1, t: 0 },
+      { x: w.x2, y: w.y2, t: 1 }
+    ]);
 
-    for (const w of state.walls) {
-      const k1 = key(w.x1, w.y1);
-      const k2 = key(w.x2, w.y2);
-      if (k1 === k2) continue;
-      if (!adj.has(k1)) adj.set(k1, []);
-      if (!adj.has(k2)) adj.set(k2, []);
-      adj.get(k1).push({ x: w.x2, y: w.y2, k: k2, id: w.id });
-      adj.get(k2).push({ x: w.x1, y: w.y1, k: k1, id: w.id });
-    }
-
-    const foundPolys = [];
-    const seenSignatures = new Set();
-
-    function canonicalSignature(poly) {
-      const pts = poly.map(p => `${Math.round(p.x)},${Math.round(p.y)}`);
-      const fwd = [...pts].sort().join("|");
-      return fwd;
-    }
-
-    for (const startWall of state.walls) {
-      const startKey = key(startWall.x1, startWall.y1);
-      const path = [{ x: startWall.x1, y: startWall.y1, k: startKey }];
-
-      function dfs(currKey, prevEdgeId) {
-        const neighbors = adj.get(currKey) || [];
-        for (const nb of neighbors) {
-          if (nb.id === prevEdgeId) continue;
-          if (nb.k === startKey && path.length >= 3) {
-            const candidate = [...path];
-            const area = computePolygonAreaM2(candidate);
-            if (area >= 0.25) {
-              const sig = canonicalSignature(candidate);
-              if (!seenSignatures.has(sig)) {
-                seenSignatures.add(sig);
-                foundPolys.push(candidate);
-              }
+    for (let i = 0; i < state.walls.length; i++) {
+      const wA = state.walls[i];
+      const endpoints = [
+        { x: wA.x1, y: wA.y1 },
+        { x: wA.x2, y: wA.y2 }
+      ];
+      for (const pt of endpoints) {
+        for (let j = 0; j < state.walls.length; j++) {
+          if (i === j) continue;
+          const wB = state.walls[j];
+          const proj = projectPointOnSegment(pt.x, pt.y, wB.x1, wB.y1, wB.x2, wB.y2);
+          if (proj.dist <= eps && proj.t > 0.02 && proj.t < 0.98) {
+            const exists = splitPointsByWall[j].some(p => Math.hypot(p.x - proj.x, p.y - proj.y) <= eps);
+            if (!exists) {
+              splitPointsByWall[j].push({ x: Math.round(proj.x), y: Math.round(proj.y), t: proj.t });
             }
-            continue;
-          }
-          if (!path.some(p => p.k === nb.k) && path.length < 18) {
-            path.push({ x: nb.x, y: nb.y, k: nb.k });
-            dfs(nb.k, nb.id);
-            path.pop();
           }
         }
       }
-
-      dfs(startKey, null);
     }
 
-    // Falls ein großer äußerer Ring zwei kleinere abgetrennte Räume umschließt,
-    // nur die kleinsten/inneren Zellen behalten, damit nicht ein "Gesamtring" doppelt zählt
-    return foundPolys.map((poly, idx) => {
-      const areaM2 = computePolygonAreaM2(poly);
-      const perimCm = computePolygonPerimeterCm(poly);
-      const cx = poly.reduce((s, p) => s + p.x, 0) / poly.length;
-      const cy = poly.reduce((s, p) => s + p.y, 0) / poly.length;
+    const segments = [];
+    for (let i = 0; i < state.walls.length; i++) {
+      const pts = splitPointsByWall[i].sort((a, b) => a.t - b.t);
+      for (let k = 0; k < pts.length - 1; k++) {
+        if (Math.hypot(pts[k + 1].x - pts[k].x, pts[k + 1].y - pts[k].y) >= 10) {
+          segments.push({
+            id: `${state.walls[i].id}_s${k}`,
+            x1: pts[k].x,
+            y1: pts[k].y,
+            x2: pts[k + 1].x,
+            y2: pts[k + 1].y
+          });
+        }
+      }
+    }
+    return segments;
+  }
+
+  function findAllClosedRooms() {
+    if (state.walls.length < 3) return [];
+    const segments = buildPlanarSegments();
+    const key = (x, y) => `${Math.round(x)},${Math.round(y)}`;
+    const adj = new Map();
+
+    for (const s of segments) {
+      const k1 = key(s.x1, s.y1);
+      const k2 = key(s.x2, s.y2);
+      if (k1 === k2) continue;
+      if (!adj.has(k1)) adj.set(k1, []);
+      if (!adj.has(k2)) adj.set(k2, []);
+      adj.get(k1).push({ x: s.x2, y: s.y2, k: k2, id: s.id });
+      adj.get(k2).push({ x: s.x1, y: s.y1, k: k1, id: s.id });
+    }
+
+    const usedHalfEdges = new Set();
+    const rawCells = [];
+
+    for (const s of segments) {
+      const dirs = [
+        { from: { x: s.x1, y: s.y1, k: key(s.x1, s.y1) }, to: { x: s.x2, y: s.y2, k: key(s.x2, s.y2) } },
+        { from: { x: s.x2, y: s.y2, k: key(s.x2, s.y2) }, to: { x: s.x1, y: s.y1, k: key(s.x1, s.y1) } }
+      ];
+
+      for (const d of dirs) {
+        const edgeKey = `${d.from.k}->${d.to.k}`;
+        if (usedHalfEdges.has(edgeKey)) continue;
+
+        const poly = [d.from];
+        const visitedEdges = [];
+        let currFrom = d.from;
+        let currTo = d.to;
+        let closed = false;
+
+        for (let step = 0; step < 30; step++) {
+          const ek = `${currFrom.k}->${currTo.k}`;
+          visitedEdges.push(ek);
+          poly.push(currTo);
+
+          if (currTo.k === d.from.k && poly.length - 1 >= 3) {
+            poly.pop();
+            closed = true;
+            break;
+          }
+
+          const incomingAngle = Math.atan2(currFrom.y - currTo.y, currFrom.x - currTo.x);
+          const nbs = (adj.get(currTo.k) || []).filter(nb => nb.k !== currFrom.k);
+          if (!nbs.length) break;
+
+          let bestNb = null;
+          let bestAngleDiff = Infinity;
+          for (const nb of nbs) {
+            const outAngle = Math.atan2(nb.y - currTo.y, nb.x - currTo.x);
+            let diff = incomingAngle - outAngle;
+            while (diff <= 0) diff += Math.PI * 2;
+            if (diff < bestAngleDiff) {
+              bestAngleDiff = diff;
+              bestNb = nb;
+            }
+          }
+
+          if (!bestNb) break;
+          currFrom = currTo;
+          currTo = { x: bestNb.x, y: bestNb.y, k: bestNb.k };
+        }
+
+        if (closed && poly.length >= 3) {
+          const signedArea = computeSignedAreaCm2(poly) / 10000;
+          if (signedArea >= 0.4) {
+            visitedEdges.forEach(k => usedHalfEdges.add(k));
+            rawCells.push({ poly, areaM2: signedArea });
+          }
+        }
+      }
+    }
+
+    const uniqueCells = [];
+    const seen = new Set();
+    for (const cell of rawCells) {
+      const sig = cell.poly.map(p => p.k).sort().join("|");
+      if (!seen.has(sig)) {
+        seen.add(sig);
+        uniqueCells.push(cell);
+      }
+    }
+
+    const filteredCells = uniqueCells.filter((cell, i) => {
+      const containsOthers = uniqueCells.some((other, j) => {
+        if (i === j || other.areaM2 >= cell.areaM2 * 0.92) return false;
+        const ocx = other.poly.reduce((s, p) => s + p.x, 0) / other.poly.length;
+        const ocy = other.poly.reduce((s, p) => s + p.y, 0) / other.poly.length;
+        return isPointInPolygon(ocx, ocy, cell.poly);
+      });
+      return !containsOthers;
+    });
+
+    return filteredCells.map((cell, idx) => {
+      const perimCm = computePolygonPerimeterCm(cell.poly);
+      const cx = cell.poly.reduce((s, p) => s + p.x, 0) / cell.poly.length;
+      const cy = cell.poly.reduce((s, p) => s + p.y, 0) / cell.poly.length;
       return {
         index: idx + 1,
         name: `Raum ${idx + 1}`,
-        poly,
-        areaM2,
+        poly: cell.poly,
+        areaM2: cell.areaM2,
         perimCm,
         cx,
         cy
       };
     });
+  }
+
+  function computeSignedAreaCm2(poly) {
+    if (!poly || poly.length < 3) return 0;
+    let sum = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const j = (i + 1) % poly.length;
+      sum += poly[i].x * poly[j].y - poly[j].x * poly[i].y;
+    }
+    return sum / 2;
   }
 
   function computePolygonPerimeterCm(poly) {
@@ -320,16 +412,6 @@
       sum += Math.hypot(poly[j].x - poly[i].x, poly[j].y - poly[i].y);
     }
     return sum;
-  }
-
-  function computePolygonAreaM2(poly) {
-    if (!poly || poly.length < 3) return 0;
-    let sum = 0;
-    for (let i = 0; i < poly.length; i++) {
-      const j = (i + 1) % poly.length;
-      sum += poly[i].x * poly[j].y - poly[j].x * poly[i].y;
-    }
-    return (Math.abs(sum) / 2) / 10000;
   }
 
   function isPointInPolygon(x, y, poly) {
@@ -370,7 +452,6 @@
     document.getElementById("valSkirting").textContent = formatMeters(skirtingCm) + " lfm";
   }
 
-  // --- Zeichen-Engine ---
   function render() {
     const rect = wrapper.getBoundingClientRect();
     ctx.clearRect(0, 0, rect.width, rect.height);
@@ -387,12 +468,10 @@
     const rooms = findAllClosedRooms();
     const combinedPoly = rooms.length > 0 ? rooms[0].poly : null;
 
-    // 1. Alle erkannten Räume (inkl. abgetrennter Räume!) mit eigenen m² & m zeichnen
     for (const room of rooms) {
       drawSingleRoom(room);
     }
 
-    // 2. Wände & Trennwände
     for (const w of state.walls) {
       drawWallInterior(w);
     }
@@ -401,12 +480,10 @@
       drawWallOutline(w, isSel);
     }
 
-    // Aktuelle Vorschau-Wand
     if (isDrawing && drawStart && drawCurrent) {
       drawPreviewWall(drawStart, drawCurrent);
     }
 
-    // 3. Türen & Fenster (Innen-, Außen-, Doppel-, Schiebe-, Balkontüren & Fenstervarianten)
     for (const op of state.openings) {
       const wall = state.walls.find(w => w.id === op.wallId);
       if (!wall) continue;
@@ -414,7 +491,6 @@
       drawOpeningWithReveal(op, wall, isSel);
     }
 
-    // 4. Feine, gedrehte Architektur-Maßzahlen
     for (const w of state.walls) {
       const isSel = selectedItem && selectedItem.kind === "wall" && selectedItem.id === w.id;
       if (showAllDimensions || isSel) {
@@ -422,7 +498,6 @@
       }
     }
 
-    // 5. Notizen
     for (const note of state.notes) {
       const isSel = selectedItem && selectedItem.kind === "note" && selectedItem.id === note.id;
       drawNote(note, isSel);
@@ -530,7 +605,6 @@
       }
     }
 
-    // Raumname + m² + lfm (Umfang) fein in jeder abgetrennten Raumzelle darstellen
     const titleSize = Math.max(10.5, 11.5 / view.scale);
     const valSize = Math.max(11.5, 13 / view.scale);
     const subSize = Math.max(9.5, 10.5 / view.scale);
@@ -551,12 +625,11 @@
   }
 
   function isEndpointConnected(x, y, excludeWallId) {
-    const eps = 2;
+    const eps = 3;
     for (const other of state.walls) {
       if (other.id === excludeWallId) continue;
-      if (Math.hypot(other.x1 - x, other.y1 - y) < eps || Math.hypot(other.x2 - x, other.y2 - y) < eps) {
-        return true;
-      }
+      const proj = projectPointOnSegment(x, y, other.x1, other.y1, other.x2, other.y2);
+      if (proj.dist < eps) return true;
     }
     return false;
   }
@@ -744,7 +817,6 @@
     ctx.restore();
   }
 
-  // Zeichnet Türen (Innen, Außen, Doppel, Schiebe, Balkon) & Fenster (Standard, Doppel, Balkon, Breit)
   function drawOpeningWithReveal(op, wall, isSelected) {
     const dx = wall.x2 - wall.x1;
     const dy = wall.y2 - wall.y1;
@@ -766,11 +838,9 @@
     ctx.translate(cx, cy);
     ctx.rotate(angle);
 
-    // 1. Wandlinien im Bereich der Öffnung freischneiden
     ctx.fillStyle = "#f8fafc";
     ctx.fillRect(-halfW, -halfT - 2.5 / view.scale, op.widthCm, thick + 5 / view.scale);
 
-    // 2. Laibungs-Linien
     ctx.strokeStyle = isSelected ? "#f97316" : "#1e293b";
     ctx.lineWidth = lineW;
     ctx.beginPath();
@@ -787,7 +857,6 @@
       const hingeY = dirSide * halfT;
 
       if (meta.kind === "sliding") {
-        // Schiebetür: Laufschiene + Türblatt parallel zur Wand
         ctx.strokeStyle = "#64748b";
         ctx.lineWidth = 1.2 / view.scale;
         ctx.beginPath();
@@ -802,16 +871,13 @@
         ctx.lineTo(halfW * 0.85, dirSide * (halfT + 3 / view.scale));
         ctx.stroke();
       } else if (meta.kind === "double") {
-        // Doppeltür: zwei gegenläufige Flügel (je halbe Breite)
         const leafLen = op.widthCm / 2;
         ctx.strokeStyle = activeColor;
         ctx.lineWidth = Math.max(2, 2.3 / view.scale);
 
-        // Linker Flügel
         ctx.beginPath();
         ctx.moveTo(-halfW, hingeY);
         ctx.lineTo(-halfW, hingeY + dirSide * leafLen);
-        // Rechter Flügel
         ctx.moveTo(halfW, hingeY);
         ctx.lineTo(halfW, hingeY + dirSide * leafLen);
         ctx.stroke();
@@ -825,7 +891,6 @@
         ctx.stroke();
         ctx.setLineDash([]);
       } else {
-        // Einzel-, Außen- oder Balkontür
         ctx.strokeStyle = activeColor;
         ctx.lineWidth = Math.max(2, 2.4 / view.scale);
         ctx.beginPath();
@@ -845,7 +910,6 @@
         ctx.setLineDash([]);
 
         if (meta.kind === "balcony") {
-          // Balkontür: zusätzlicher Brüstungs-/Festteil-Strich neben dem Flügel
           ctx.strokeStyle = "#0ea5e9";
           ctx.lineWidth = 1.4 / view.scale;
           ctx.beginPath();
@@ -869,7 +933,6 @@
         ctx.restore();
       }
     } else {
-      // Fenster-Varianten: Standard, Doppelfenster, Balkontür, Breit
       ctx.strokeStyle = "#94a3b8";
       ctx.lineWidth = 1 / view.scale;
       ctx.beginPath();
@@ -936,7 +999,6 @@
     ctx.restore();
   }
 
-  // --- Hit-Testing & Auswahl ---
   function findElementAt(wx, wy) {
     const baseHit = 22 / view.scale;
 
@@ -1093,7 +1155,6 @@
     document.getElementById("typeModal").classList.remove("hidden");
   }
 
-  // --- Pointer Events (Finger & S-Pen) ---
   canvas.addEventListener("pointerdown", (e) => {
     canvas.setPointerCapture(e.pointerId);
     const rect = canvas.getBoundingClientRect();
@@ -1269,7 +1330,6 @@
   canvas.addEventListener("pointerup", endPointer);
   canvas.addEventListener("pointercancel", endPointer);
 
-  // --- UI & Modals ---
   let pendingNotePos = null;
 
   function openNoteModal(pos) {
@@ -1511,7 +1571,6 @@
       document.getElementById("noteModal").classList.add("hidden");
     });
 
-    // Projekte speichern, laden & verwalten
     document.getElementById("btnProjects").addEventListener("click", () => {
       document.getElementById("saveProjectNameInput").value = state.name || "Baustelle / Raum 1";
       refreshSavedList();
@@ -1533,6 +1592,7 @@
       const totalArea = rooms.reduce((s, r) => s + r.areaM2, 0).toFixed(2).replace(".", ",");
 
       const copy = JSON.parse(JSON.stringify(state));
+      copy.version = APP_VERSION;
       copy.updatedAt = new Date().toLocaleString("de-AT", { dateStyle: "short", timeStyle: "short" });
       copy.summaryArea = `${totalArea} m²`;
       copy.summaryRooms = rooms.length;
@@ -1543,12 +1603,13 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
       saveAutosave();
       refreshSavedList();
-      alert(`Projekt „${customName}“ gespeichert!`);
+      alert(`Projekt „${customName}“ (${APP_VERSION}) gespeichert!`);
     });
 
     document.getElementById("btnNewProject").addEventListener("click", () => {
       state = {
         id: "proj_" + Date.now(),
+        version: APP_VERSION,
         name: "Neues Projekt",
         defaultWallThickness: state.defaultWallThickness || 25,
         defaultWallType: "wall",
@@ -1573,7 +1634,7 @@
     document.getElementById("btnExportPNG").addEventListener("click", () => {
       clearSelection();
       const link = document.createElement("a");
-      link.download = `${state.name.replace(/[^a-z0-9äöüß_-]/gi, "_")}.png`;
+      link.download = `${state.name.replace(/[^a-z0-9äöüß_-]/gi, "_")}_${APP_VERSION}.png`;
       link.href = canvas.toDataURL("image/png");
       link.click();
     });
@@ -1589,7 +1650,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${state.name.replace(/[^a-z0-9äöüß_-]/gi, "_")}.json`;
+      a.download = `${state.name.replace(/[^a-z0-9äöüß_-]/gi, "_")}_${APP_VERSION}.json`;
       a.click();
       URL.revokeObjectURL(url);
     });
@@ -1604,6 +1665,7 @@
           if (Array.isArray(data.walls)) {
             state = Object.assign({
               id: "proj_" + Date.now(),
+              version: APP_VERSION,
               name: "Importiertes Projekt",
               defaultWallThickness: 25,
               walls: [],
@@ -1631,7 +1693,9 @@
 
   function getSavedProjects() {
     try {
-      return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+      const cur = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+      if (cur.length > 0) return cur;
+      return JSON.parse(localStorage.getItem("aufmass_planer_projects_v4") || "[]");
     } catch {
       return [];
     }
@@ -1664,6 +1728,7 @@
       `;
       div.querySelector(".load-btn").addEventListener("click", () => {
         state = JSON.parse(JSON.stringify(proj));
+        state.version = APP_VERSION;
         if (!state.defaultWallThickness) state.defaultWallThickness = 25;
         document.getElementById("projectName").value = state.name;
         updateHeaderInfo();

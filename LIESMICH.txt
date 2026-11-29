@@ -1,10 +1,11 @@
-AUFMASS & GRUNDRISS PLANER v4
-===============================
+AUFMASS & GRUNDRISS PLANER — v005-Gemini
+==========================================
+Erstellt mit Gemini
 
-Wiederhergestellt & erweitert in v4:
-- Automatische Erkennung mehrerer / abgetrennter Räume: Jeder geschlossene Raum erhält automatisch eigene m²- und Umfangs-Angaben (m) direkt im Grundriss sowie Raumzähler oben.
-- Typ-Auswahl (🏷️ Typ in der Auswahlleiste) für:
-  * Wände & Trennwände: Massivwand / Außenwand (25 cm) oder Trennwand (12 cm, gestrichelt/leichter)
-  * Türen: Innentür (90 cm), Außentür / Haustür (100 cm), Doppeltür (160 cm), Schiebetür (100 cm), Balkontür (90 cm)
-  * Fenster: Standardfenster (120 cm), Doppelfenster (160 cm), Balkontür / Fenstertür (90 cm), Breites Fenster (220 cm)
-- Projekte speichern & verwalten: Automatische Zwischenspeicherung im Browser sowie benennbares Speichern, Laden, Löschen, JSON-Backup & PNG/PDF-Export über 💾.
+Neuerungen & Verbesserungen in v005-Gemini:
+1. Klare Versionskennzeichnung (v005-Gemini) im Kopfbereich, in den Projekt-Dialogen, Dateiköpfen und Export-Dateinamen.
+2. Präzise Mehrfachraum-Erkennung mit T-Kreuzungs-Schnittpunkten (buildPlanarSegments):
+   - Wenn eine Trennwand auf eine durchgehende Wand trifft, wird die Wand intern exakt am Stoßpunkt geteilt.
+   - Jeder abgetrennte Raum (Zimmer, Bad, WC, Flur) erhält eigene m²- und Umfangs-Angaben (m), ohne Doppelzählung von Außenringen.
+3. Typ-Auswahl (🏷️ Typ) für Wände & Trennwände, Türen (Innen-, Außen-, Doppel-, Schiebe-, Balkontür) sowie Fenster (Standard, Doppel, Balkon, Breit).
+4. Projektspeicherung im Browser (inkl. Übernahme aus v4) sowie PNG-, PDF- und JSON-Export.
