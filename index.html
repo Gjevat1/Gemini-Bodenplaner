@@ -3,210 +3,223 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#1e293b" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <title>Aufmaß & Grundriss Planer (v005-Gemini)</title>
-  <link rel="manifest" href="manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="icon.svg" />
-  <link rel="apple-touch-icon" href="icon.svg" />
+  <title>Aufmass_Grundriss_Planer - v006-Gemini</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <div class="app-icon-badge">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2">
-          <path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6"/>
-        </svg>
-      </div>
-      <div class="project-title-wrap">
-        <div class="title-badge-row">
-          <input type="text" id="projectName" value="Baustelle / Raum 1" aria-label="Projektname" />
-          <span class="version-pill">v005-Gemini</span>
-        </div>
-        <span class="subtitle" id="scaleInfo">Wandstärke: <strong id="headerWallThick">25 cm</strong> · <span id="roomCountInfo">0 Räume</span></span>
-      </div>
+  <header class="app-header">
+    <div class="title-wrap">
+      <h1>Aufmass_Grundriss_Planer</h1>
+      <span class="badge">v006-Gemini</span>
     </div>
-
-    <div class="top-actions">
-      <button class="icon-btn" id="btnWallSettings" title="Standard-Wandstärke">🧱</button>
-      <button class="icon-btn" id="btnUndo" title="Rückgängig">↶</button>
-      <button class="icon-btn" id="btnClear" title="Alles löschen">🗑️</button>
-      <button class="icon-btn primary" id="btnProjects" title="Projekte speichern, laden & Export">💾</button>
+    <div class="header-actions">
+      <button id="btnUndo" class="btn btn-secondary" title="Rückgängig">↶</button>
+      <button id="btnClear" class="btn btn-secondary" title="Neu">Neu</button>
+      <button id="btnExportJson" class="btn btn-primary">JSON</button>
     </div>
   </header>
 
-  <!-- Live-Messwerte Leiste -->
-  <section class="metrics-bar">
-    <div class="metric-card">
-      <span class="metric-label">Fläche gesamt</span>
-      <span class="metric-value" id="valArea">0,00 m²</span>
-    </div>
-    <div class="metric-card">
-      <span class="metric-label">Umfang gesamt</span>
-      <span class="metric-value" id="valPerimeter">0,00 lfm</span>
-    </div>
-    <div class="metric-card accent">
-      <span class="metric-label">Sockelleisten (-Türen)</span>
-      <span class="metric-value" id="valSkirting">0,00 lfm</span>
-    </div>
-  </section>
+  <nav class="toolbar" aria-label="Werkzeuge">
+    <button class="tool-btn active" data-tool="wall">🧱 Wand</button>
+    <button class="tool-btn" data-tool="door">🚪 Tür</button>
+    <button class="tool-btn" data-tool="window">🪟 Fenster</button>
+    <button class="tool-btn" data-tool="label">🏷️ Label schieben</button>
+    <button class="tool-btn" data-tool="select">👆 Auswählen</button>
+  </nav>
 
-  <!-- Zeichenfläche -->
-  <main class="canvas-wrapper" id="canvasWrapper">
-    <canvas id="planCanvas"></canvas>
-
-    <!-- Zoom, Rasterfang & Maße-Toggle Controls -->
-    <div class="floating-controls">
-      <button class="fab-mini" id="btnZoomIn" title="Hineinzoomen">+</button>
-      <button class="fab-mini" id="btnZoomOut" title="Herauszoomen">−</button>
-      <button class="fab-mini" id="btnResetView" title="Zentrieren">⌖</button>
-      <button class="fab-mini toggle-active" id="btnSnap" title="Rasterfang (10 cm)">🧲</button>
-      <button class="fab-mini toggle-active" id="btnToggleDims" title="Wandmaße ein/ausblenden">📏</button>
-    </div>
-
-    <!-- Kontext-Aktion für ausgewähltes Element -->
-    <div class="selection-bar hidden" id="selectionBar">
-      <span id="selectionLabel">Element ausgewählt</span>
-      <div class="selection-btns">
-        <button id="btnTypeMenu">🏷️ Typ</button>
-        <button id="btnEditLength">📏 Maß</button>
-        <button id="btnEditThickness">🧱 Stärke</button>
-        <button id="btnFlipElement">🔄 Anschlag</button>
-        <button id="btnDeleteSelected" class="danger">✕</button>
+  <main class="workspace">
+    <div class="canvas-container">
+      <canvas id="planCanvas"></canvas>
+      <div class="canvas-hint" id="canvasHint">
+        Tipp: Wände zeichnen (geschlossener Raum erkennt automatisch Fläche &amp; Umfang) oder Raum antippen.
       </div>
     </div>
+
+    <aside class="inspector" id="inspector">
+      <!-- Raum & Material Panel -->
+      <section class="card" id="roomPanel">
+        <div class="card-header">
+          <h2>Raum &amp; Sockelleiste</h2>
+          <select id="roomSelect" aria-label="Raum wählen"></select>
+        </div>
+
+        <div class="form-grid">
+          <label class="field full">
+            <span>Raumbezeichnung</span>
+            <input type="text" id="roomName" placeholder="z. B. Wohnzimmer, Flur, Bad..." />
+          </label>
+
+          <div class="stat-box">
+            <span class="stat-label">Fläche</span>
+            <strong id="statArea">0,00 m²</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Raumumfang</span>
+            <strong id="statPerimeter">0,00 lfm</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Abzug Türen/Öffn.</span>
+            <strong id="statDeduct">0,00 lfm</strong>
+          </div>
+          <div class="stat-box highlight">
+            <span class="stat-label">Sockelleiste (m¹)</span>
+            <strong id="statBaseboard">0,00 lfm</strong>
+          </div>
+        </div>
+
+        <div class="label-controls">
+          <span>Label-Drehung:</span>
+          <button type="button" class="btn btn-sm" id="btnRotateLabelLeft">⟲ -15°</button>
+          <span id="labelAngleDisplay">0°</span>
+          <button type="button" class="btn btn-sm" id="btnRotateLabelRight">⟳ +15°</button>
+          <button type="button" class="btn btn-sm" id="btnResetLabel">Zentrieren</button>
+        </div>
+      </section>
+
+      <!-- Material Panel (1 Hauptschicht, erweiterbar) -->
+      <section class="card" id="materialPanel">
+        <div class="card-header">
+          <h2>Bodenbelag / Platte (1 Schicht)</h2>
+        </div>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>Belag / Materialart</span>
+            <select id="matCategory">
+              <option value="parkett">Parkett</option>
+              <option value="vinylboden">Vinylboden</option>
+              <option value="teppich">Teppich</option>
+              <option value="linoleum">Linoleum</option>
+              <option value="v100_spanplatte">V100-Spanplatten</option>
+              <option value="sonstiges">Sonstiges</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Hersteller</span>
+            <select id="matManufacturerSelect">
+              <option value="Tarkett">Tarkett</option>
+              <option value="Gerflor">Gerflor</option>
+              <option value="Inko">Inko</option>
+              <option value="Weitzer">Weitzer</option>
+              <option value="custom">Eigener Hersteller...</option>
+            </select>
+          </label>
+
+          <label class="field full hidden" id="customManufacturerWrap">
+            <span>Hersteller (Freitext)</span>
+            <input type="text" id="matManufacturerCustom" placeholder="Hersteller eingeben..." />
+          </label>
+
+          <label class="field full">
+            <span>Modell / Artikelbezeichnung</span>
+            <input type="text" id="matModel" placeholder="z. B. Eiche Natur, iQ Granit, DLW..." />
+          </label>
+
+          <label class="field">
+            <span>Länge (mm)</span>
+            <input type="number" id="matLength" min="0" step="1" placeholder="z. B. 2200" />
+          </label>
+
+          <label class="field">
+            <span>Breite (mm)</span>
+            <input type="number" id="matWidth" min="0" step="1" placeholder="z. B. 195" />
+          </label>
+
+          <label class="field">
+            <span>Stärke (mm)</span>
+            <input type="number" id="matThickness" min="0" step="0.1" placeholder="z. B. 14" />
+          </label>
+
+          <label class="field">
+            <span>Verschnitt (%)</span>
+            <input type="number" id="matWaste" min="0" max="50" step="1" value="10" />
+          </label>
+
+          <label class="field full">
+            <span>Verlegeart / Muster</span>
+            <select id="matPattern">
+              <option value="englisch_parallel">Englisch parallel</option>
+              <option value="fischgraet">Fischgrät</option>
+              <option value="caromuster">Caromuster</option>
+              <option value="bahnenware">Bahnenware</option>
+              <option value="plattenstoss">Plattenstoß (V100 / Verlegeplatten)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="calc-summary" id="materialCalcSummary">
+          Bedarf inkl. Verschnitt: <strong>0,00 m²</strong>
+        </div>
+      </section>
+
+      <!-- Öffnungen (Türen & Fenster) -->
+      <section class="card" id="openingsPanel">
+        <div class="card-header">
+          <h2>Türen &amp; Fenster</h2>
+        </div>
+
+        <div class="form-grid">
+          <label class="field full">
+            <span>Typ zum Platzieren / Bearbeiten</span>
+            <select id="openingType">
+              <optgroup label="Türen">
+                <option value="drehtuer_1">Tür: Einflügelige Drehtür</option>
+                <option value="drehtuer_2">Tür: Doppelflügelige Tür</option>
+                <option value="schiebetuer">Tür: Schiebetür</option>
+                <option value="durchgang">Tür: Türdurchgang / offene Zarge</option>
+                <option value="terrassentuer">Tür: Terrassen- / Balkontür</option>
+              </optgroup>
+              <optgroup label="Fenster">
+                <option value="fenster_std">Fenster: Standardfenster</option>
+                <option value="fenster_bodentief">Fenster: Bodentiefes Fenster</option>
+                <option value="fensterbank">Fenster: Fensterbank / Brüstung</option>
+              </optgroup>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Breite (cm)</span>
+            <input type="number" id="openingWidth" min="30" max="600" step="1" value="90" />
+          </label>
+
+          <label class="field">
+            <span>Höhe (cm)</span>
+            <input type="number" id="openingHeight" min="30" max="350" step="1" value="200" />
+          </label>
+
+          <label class="field">
+            <span>Anschlag / Seite</span>
+            <select id="openingSide">
+              <option value="links">Links</option>
+              <option value="rechts">Rechts</option>
+              <option value="mitte">Beidseitig / Mitte</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Öffnungsrichtung</span>
+            <select id="openingSwing">
+              <option value="innen">Innen</option>
+              <option value="aussen">Außen</option>
+              <option value="wand">Vor/In Wand</option>
+            </select>
+          </label>
+
+          <label class="checkbox-row full">
+            <input type="checkbox" id="openingDeductBaseboard" checked />
+            <span>Bei Sockelleiste abziehen (m¹)</span>
+          </label>
+        </div>
+
+        <div class="openings-list" id="openingsList"></div>
+      </section>
+    </aside>
   </main>
 
-  <!-- Kompakte Werkzeugleiste unten -->
-  <footer class="toolbar">
-    <div class="tool-grid">
-      <button class="tool-btn active" data-tool="wall">
-        <span class="tool-ico">✏️</span>
-        <span class="tool-txt">Wand</span>
-      </button>
-      <button class="tool-btn" data-tool="door">
-        <span class="tool-ico">🚪</span>
-        <span class="tool-txt">Tür</span>
-      </button>
-      <button class="tool-btn" data-tool="window">
-        <span class="tool-ico">🪟</span>
-        <span class="tool-txt">Fenster</span>
-      </button>
-      <button class="tool-btn" data-tool="pattern">
-        <span class="tool-ico">🪵</span>
-        <span class="tool-txt">Verlegung</span>
-      </button>
-      <button class="tool-btn" data-tool="note">
-        <span class="tool-ico">📝</span>
-        <span class="tool-txt">Notiz</span>
-      </button>
-      <button class="tool-btn" data-tool="select">
-        <span class="tool-ico">👆</span>
-        <span class="tool-txt">Auswahl</span>
-      </button>
-    </div>
+  <footer class="app-footer">
+    <span>Aufmass_Grundriss_Planer • v006-Gemini • Vorbereitet für Mehrschicht-Aufbau &amp; Möbel-Presets</span>
   </footer>
-
-  <!-- Modal: Wandlänge / Öffnungsbreite / Wandstärke exakt eingeben -->
-  <div class="modal-backdrop hidden" id="lengthModal">
-    <div class="modal-card">
-      <h3 id="lengthModalTitle">Maß anpassen</h3>
-      <p class="modal-hint" id="lengthModalHint">Maß in Zentimetern (cm) eingeben:</p>
-      <div class="input-row">
-        <input type="number" id="inputCm" inputmode="decimal" step="1" min="5" max="5000" />
-        <span class="unit-tag">cm</span>
-      </div>
-      <div class="quick-presets" id="quickPresets"></div>
-      <div class="modal-actions">
-        <button class="btn-secondary" id="btnCancelLength">Abbrechen</button>
-        <button class="btn-primary" id="btnSaveLength">Übernehmen</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modal: Typ-Auswahl für Wände (Wand / Trennwand) sowie Türen & Fenster -->
-  <div class="modal-backdrop hidden" id="typeModal">
-    <div class="modal-card">
-      <h3 id="typeModalTitle">Typ wählen</h3>
-      <p class="modal-hint" id="typeModalHint">Ausführung und Standardbreite festlegen:</p>
-      <div class="pattern-options" id="typeOptionsList"></div>
-      <div class="modal-actions">
-        <button class="btn-secondary" id="btnCloseTypeModal">Schließen</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modal: Verlegerichtung & Muster -->
-  <div class="modal-backdrop hidden" id="patternModal">
-    <div class="modal-card">
-      <h3>Verlegerichtung & Muster</h3>
-      <div class="pattern-options">
-        <button class="pattern-opt" data-pattern="none">Keine Anzeige</button>
-        <button class="pattern-opt" data-pattern="plank-0">Dielen / Schiffsboden (0° Waagerecht)</button>
-        <button class="pattern-opt" data-pattern="plank-90">Dielen / Schiffsboden (90° Senkrecht)</button>
-        <button class="pattern-opt" data-pattern="plank-45">Diagonal (45°)</button>
-        <button class="pattern-opt" data-pattern="herringbone">Fischgrät (Herringbone)</button>
-      </div>
-      <div class="modal-actions">
-        <button class="btn-secondary" id="btnClosePattern">Schließen</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modal: Notiz hinzufügen -->
-  <div class="modal-backdrop hidden" id="noteModal">
-    <div class="modal-card">
-      <h3>Raum-Notiz / Baustellenhinweis</h3>
-      <input type="text" id="inputNoteText" placeholder="z. B. Eiche Natur geölt, Untergrund schleifen..." maxlength="60" />
-      <div class="modal-actions">
-        <button class="btn-secondary" id="btnCancelNote">Abbrechen</button>
-        <button class="btn-primary" id="btnSaveNote">Platzieren</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modal: Speichern, Laden & Export -->
-  <div class="modal-backdrop hidden" id="projectsModal">
-    <div class="modal-card modal-large">
-      <h3>Projekte speichern & verwalten <span class="version-pill">v005-Gemini</span></h3>
-
-      <div class="save-current-box">
-        <input type="text" id="saveProjectNameInput" placeholder="Projektname zum Speichern..." maxlength="60" />
-        <button class="btn-primary small" id="btnSaveLocal">💾 Speichern</button>
-      </div>
-
-      <div class="export-grid">
-        <button class="export-btn" id="btnExportPNG">
-          <span>🖼️</span> Als Bild (PNG)
-        </button>
-        <button class="export-btn" id="btnPrintPDF">
-          <span>📄</span> Drucken / PDF
-        </button>
-        <button class="export-btn" id="btnExportJSON">
-          <span>📦</span> Backup (JSON)
-        </button>
-        <button class="btn-secondary small" id="btnNewProject">
-          <span>+</span> Neues Projekt
-        </button>
-      </div>
-
-      <div class="import-row">
-        <label class="file-upload-btn">
-          📂 JSON-Backup laden
-          <input type="file" id="inputImportJSON" accept=".json,application/json" hidden />
-        </label>
-      </div>
-
-      <h4 class="list-heading">Gespeicherte Projekte</h4>
-      <div class="saved-list" id="savedProjectsList"></div>
-
-      <div class="modal-actions">
-        <button class="btn-secondary" id="btnCloseProjects">Schließen</button>
-      </div>
-    </div>
-  </div>
 
   <script src="app.js"></script>
 </body>

@@ -1,1753 +1,666 @@
 /**
- * Aufmaß & Grundriss Planer
- * Version: v005-Gemini
- * Erstellt mit Gemini
+ * Aufmass_Grundriss_Planer - Version: v006-Gemini
+ * Fokus: Raumbeschriftung (verschieb-/drehbar), Sockelleiste m1 (Umfang - Türen mit Option),
+ * Bodenbelag/Platten (1 Hauptschicht inkl. Hersteller, Maße, Verlegeart), erweiterte Türen & Fenster.
+ * Vorbereitet für spätere Erweiterung: Mehrschicht-Aufbau (layers) & Möbel-Presets (furniture).
  */
-(() => {
-  const APP_VERSION = "v005-Gemini";
-  const SNAP_STEP = 10; // 10 cm Rasterfang
-  const GRID_MAJOR = 100; // 100 cm = 1 m
-  const GRID_MINOR = 50;  // 50 cm = 0,5 m
-  const STORAGE_KEY = "aufmass_planer_projects_v005";
-  const AUTOSAVE_KEY = "aufmass_planer_autosave_v005";
 
-  const WALL_TYPES = [
-    { id: "wall", label: "Massivwand / Außenwand", thickCm: 25, dash: false, isPartition: false },
-    { id: "partition", label: "Trennwand (Ständer / Leichtbau)", thickCm: 12, dash: true, isPartition: true }
-  ];
+const SCALE_PX_PER_M = 50; // 50 px = 1,00 m
+const GRID_SNAP_PX = 10;   // 20 cm Raster
 
-  const DOOR_TYPES = [
-    { id: "door-in", label: "Innentür", defaultWidth: 90, kind: "single", isExterior: false },
-    { id: "door-out", label: "Außentür / Haustür", defaultWidth: 100, kind: "single", isExterior: true },
-    { id: "door-double", label: "Doppeltür (2-flügelig)", defaultWidth: 160, kind: "double", isExterior: false },
-    { id: "door-sliding", label: "Schiebetür", defaultWidth: 100, kind: "sliding", isExterior: false },
-    { id: "door-balcony", label: "Balkontür", defaultWidth: 90, kind: "balcony", isExterior: true }
-  ];
+const OPENING_CATALOG = {
+  drehtuer_1: { label: "Einflügelige Drehtür", kind: "door", defaultDeduct: true },
+  drehtuer_2: { label: "Doppelflügelige Tür", kind: "door", defaultDeduct: true },
+  schiebetuer: { label: "Schiebetür", kind: "door", defaultDeduct: true },
+  durchgang: { label: "Türdurchgang / offene Zarge", kind: "door", defaultDeduct: true },
+  terrassentuer: { label: "Terrassen- / Balkontür", kind: "door", defaultDeduct: true },
+  fenster_std: { label: "Standardfenster", kind: "window", defaultDeduct: false },
+  fenster_bodentief: { label: "Bodentiefes Fenster", kind: "window", defaultDeduct: false },
+  fensterbank: { label: "Fensterbank / Brüstung", kind: "window", defaultDeduct: false }
+};
 
-  const WINDOW_TYPES = [
-    { id: "win-standard", label: "Standardfenster", defaultWidth: 120, kind: "standard" },
-    { id: "win-double", label: "Doppelfenster / 2-flügelig", defaultWidth: 160, kind: "double" },
-    { id: "win-balcony", label: "Balkontür / Fenstertür", defaultWidth: 90, kind: "balcony" },
-    { id: "win-wide", label: "Breites Fenster / Terrassenfront", defaultWidth: 220, kind: "wide" }
-  ];
-
-  const canvas = document.getElementById("planCanvas");
-  const ctx = canvas.getContext("2d");
-  const wrapper = document.getElementById("canvasWrapper");
-
-  let state = {
-    id: "proj_" + Date.now(),
-    version: APP_VERSION,
-    name: "Baustelle / Raum 1",
-    defaultWallThickness: 25,
-    defaultWallType: "wall",
-    defaultDoorType: "door-in",
-    defaultWindowType: "win-standard",
-    walls: [],
-    openings: [],
-    notes: [],
-    pattern: "none"
-  };
-
-  let undoStack = [];
-
-  let view = {
-    offsetX: 0,
-    offsetY: 0,
-    scale: 0.85
-  };
-
-  let currentTool = "wall";
-  let snapEnabled = true;
-  let showAllDimensions = true;
-  let isDrawing = false;
-  let drawStart = null;
-  let drawCurrent = null;
-  let selectedItem = null;
-  let draggingOpening = null;
-  let draggingNote = null;
-  let pointerDownPos = null;
-  let pointerMoved = false;
-  let modalMode = null;
-
-  let activePointers = new Map();
-  let lastPinchDist = null;
-  let lastPanCenter = null;
-
-  function init() {
-    loadAutosaveIfExists();
-    resizeCanvas();
-    centerView();
-    bindUI();
-    updateHeaderInfo();
-    render();
-    updateMetrics();
-  }
-
-  function loadAutosaveIfExists() {
-    try {
-      const raw = localStorage.getItem(AUTOSAVE_KEY) || localStorage.getItem("aufmass_planer_autosave_v4");
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.walls) && parsed.walls.length > 0) {
-          state = Object.assign(state, parsed, { version: APP_VERSION });
-          document.getElementById("projectName").value = state.name || "Baustelle / Raum 1";
-        }
-      }
-    } catch {}
-  }
-
-  function saveAutosave() {
-    try {
-      state.version = APP_VERSION;
-      localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(state));
-    } catch {}
-  }
-
-  function resizeCanvas() {
-    const rect = wrapper.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    render();
-  }
-
-  function centerView() {
-    const rect = wrapper.getBoundingClientRect();
-    view.offsetX = rect.width / 2;
-    view.offsetY = rect.height / 2;
-    view.scale = 0.85;
-  }
-
-  function updateHeaderInfo() {
-    document.getElementById("headerWallThick").textContent = `${state.defaultWallThickness} cm`;
-  }
-
-  window.addEventListener("resize", resizeCanvas);
-
-  function screenToWorld(sx, sy) {
-    return {
-      x: (sx - view.offsetX) / view.scale,
-      y: (sy - view.offsetY) / view.scale
-    };
-  }
-
-  function snapPoint(pt) {
-    const endpointSnapRadius = 22 / view.scale;
-    for (const w of state.walls) {
-      if (Math.hypot(pt.x - w.x1, pt.y - w.y1) < endpointSnapRadius) {
-        return { x: w.x1, y: w.y1 };
-      }
-      if (Math.hypot(pt.x - w.x2, pt.y - w.y2) < endpointSnapRadius) {
-        return { x: w.x2, y: w.y2 };
+const state = {
+  version: "v006-Gemini",
+  activeTool: "wall",
+  selectedRoomId: "room_1",
+  selectedOpeningId: null,
+  drawingWallStart: null,
+  drawingCurrentPt: null,
+  draggingLabelRoomId: null,
+  dragOffset: { x: 0, y: 0 },
+  walls: [
+    { id: "w1", x1: 60, y1: 60, x2: 310, y2: 60 },
+    { id: "w2", x1: 310, y1: 60, x2: 310, y2: 260 },
+    { id: "w3", x1: 310, y1: 260, x2: 60, y2: 260 },
+    { id: "w4", x1: 60, y1: 260, x2: 60, y2: 60 }
+  ],
+  rooms: [
+    {
+      id: "room_1",
+      name: "Wohnzimmer",
+      presetType: "wohnzimmer",
+      polygon: [
+        { x: 60, y: 60 },
+        { x: 310, y: 60 },
+        { x: 310, y: 260 },
+        { x: 60, y: 260 }
+      ],
+      label: {
+        offsetX: 0,
+        offsetY: 0,
+        rotationDeg: 0
+      },
+      material: {
+        category: "parkett",
+        manufacturer: "Weitzer",
+        customManufacturer: "",
+        model: "Eiche Natur",
+        lengthMm: 2200,
+        widthMm: 195,
+        thicknessMm: 14,
+        layingPattern: "englisch_parallel",
+        wastePercent: 10
+      },
+      future: {
+        layers: [],
+        furniture: []
       }
     }
-    if (!snapEnabled) return { x: Math.round(pt.x), y: Math.round(pt.y) };
-    return {
-      x: Math.round(pt.x / SNAP_STEP) * SNAP_STEP,
-      y: Math.round(pt.y / SNAP_STEP) * SNAP_STEP
-    };
-  }
-
-  function pushUndo() {
-    undoStack.push(JSON.stringify({
-      walls: state.walls,
-      openings: state.openings,
-      notes: state.notes,
-      pattern: state.pattern,
-      defaultWallThickness: state.defaultWallThickness,
-      defaultWallType: state.defaultWallType,
-      defaultDoorType: state.defaultDoorType,
-      defaultWindowType: state.defaultWindowType
-    }));
-    if (undoStack.length > 35) undoStack.shift();
-    saveAutosave();
-  }
-
-  function undo() {
-    if (!undoStack.length) return;
-    const prev = JSON.parse(undoStack.pop());
-    state.walls = prev.walls;
-    state.openings = prev.openings;
-    state.notes = prev.notes;
-    state.pattern = prev.pattern;
-    state.defaultWallThickness = prev.defaultWallThickness || 25;
-    state.defaultWallType = prev.defaultWallType || "wall";
-    state.defaultDoorType = prev.defaultDoorType || "door-in";
-    state.defaultWindowType = prev.defaultWindowType || "win-standard";
-    updateHeaderInfo();
-    clearSelection();
-    updateMetrics();
-    render();
-    saveAutosave();
-  }
-
-  function getWallTypeMeta(w) {
-    const id = w.wallType || (getWallThickness(w) <= 15 ? "partition" : "wall");
-    return WALL_TYPES.find(t => t.id === id) || WALL_TYPES[0];
-  }
-
-  function getOpeningMeta(op) {
-    if (op.type === "door") {
-      return DOOR_TYPES.find(t => t.id === op.subType) || DOOR_TYPES[0];
+  ],
+  openings: [
+    {
+      id: "op_1",
+      roomId: "room_1",
+      wallId: "w3",
+      type: "drehtuer_1",
+      widthCm: 90,
+      heightCm: 200,
+      side: "links",
+      swing: "innen",
+      deductBaseboard: true,
+      posRatio: 0.35
+    },
+    {
+      id: "op_2",
+      roomId: "room_1",
+      wallId: "w1",
+      type: "fenster_std",
+      widthCm: 140,
+      heightCm: 130,
+      side: "mitte",
+      swing: "innen",
+      deductBaseboard: false,
+      posRatio: 0.5
     }
-    return WINDOW_TYPES.find(t => t.id === op.subType) || WINDOW_TYPES[0];
+  ]
+};
+
+const canvas = document.getElementById("planCanvas");
+const ctx = canvas.getContext("2d");
+
+function resizeCanvas() {
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = rect.width;
+  canvas.height = rect.height;
+  render();
+}
+window.addEventListener("resize", resizeCanvas);
+
+function snap(val) {
+  return Math.round(val / GRID_SNAP_PX) * GRID_SNAP_PX;
+}
+
+function dist(a, b) {
+  return Math.hypot(b.x - a.x, b.y - a.y);
+}
+
+function getPolygonCenter(poly) {
+  let sx = 0, sy = 0;
+  poly.forEach(p => { sx += p.x; sy += p.y; });
+  return { x: sx / poly.length, y: sy / poly.length };
+}
+
+function calcPolygonMetrics(poly) {
+  let areaPx2 = 0;
+  let perimPx = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const p1 = poly[i];
+    const p2 = poly[(i + 1) % poly.length];
+    areaPx2 += (p1.x * p2.y - p2.x * p1.y);
+    perimPx += dist(p1, p2);
   }
+  const areaM2 = Math.abs(areaPx2 / 2) / (SCALE_PX_PER_M * SCALE_PX_PER_M);
+  const perimeterLfm = perimPx / SCALE_PX_PER_M;
+  return { areaM2, perimeterLfm };
+}
 
-  function wallLengthCm(w) {
-    return Math.hypot(w.x2 - w.x1, w.y2 - w.y1);
+function calcRoomBaseboard(room) {
+  const { areaM2, perimeterLfm } = calcPolygonMetrics(room.polygon);
+  const roomOpenings = state.openings.filter(o => o.roomId === room.id && o.deductBaseboard);
+  const deductionLfm = roomOpenings.reduce((sum, o) => sum + (Number(o.widthCm) || 0) / 100, 0);
+  const netBaseboardLfm = Math.max(0, perimeterLfm - deductionLfm);
+  return { areaM2, perimeterLfm, deductionLfm, netBaseboardLfm };
+}
+
+function getSelectedRoom() {
+  return state.rooms.find(r => r.id === state.selectedRoomId) || state.rooms[0] || null;
+}
+
+function pointInPolygon(pt, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x, yi = poly[i].y;
+    const xj = poly[j].x, yj = poly[j].y;
+    const intersect = ((yi > pt.y) !== (yj > pt.y)) &&
+      (pt.x < (xj - xi) * (pt.y - yi) / ((yj - yi) || 1e-9) + xi);
+    if (intersect) inside = !inside;
   }
+  return inside;
+}
 
-  function getWallThickness(w) {
-    return w.thicknessCm || state.defaultWallThickness || 25;
-  }
-
-  function formatMeters(cm) {
-    return (cm / 100).toFixed(2).replace(".", ",");
-  }
-
-  function getDoorSwingLabel(flip) {
-    const labels = [
-      "Links · Innen",
-      "Links · Außen",
-      "Rechts · Innen",
-      "Rechts · Außen"
-    ];
-    return labels[flip % 4];
-  }
-
-  function projectPointOnSegment(px, py, x1, y1, x2, y2) {
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const lenSq = dx * dx + dy * dy;
-    if (lenSq === 0) return { t: 0, x: x1, y: y1, dist: Math.hypot(px - x1, py - y1) };
-    let t = ((px - x1) * dx + (py - y1) * dy) / lenSq;
-    t = Math.max(0, Math.min(1, t));
-    const projX = x1 + t * dx;
-    const projY = y1 + t * dy;
-    return {
-      t,
-      x: projX,
-      y: projY,
-      dist: Math.hypot(px - projX, py - projY)
-    };
-  }
-
-  // --- Saubere Raumerkennung (v005-Gemini): Teilt T-Kreuzungen & findet nur einzelne Raumzellen ---
-  function buildPlanarSegments() {
-    const eps = 3;
-    const splitPointsByWall = state.walls.map(w => [
-      { x: w.x1, y: w.y1, t: 0 },
-      { x: w.x2, y: w.y2, t: 1 }
-    ]);
-
-    for (let i = 0; i < state.walls.length; i++) {
-      const wA = state.walls[i];
-      const endpoints = [
-        { x: wA.x1, y: wA.y1 },
-        { x: wA.x2, y: wA.y2 }
-      ];
-      for (const pt of endpoints) {
-        for (let j = 0; j < state.walls.length; j++) {
-          if (i === j) continue;
-          const wB = state.walls[j];
-          const proj = projectPointOnSegment(pt.x, pt.y, wB.x1, wB.y1, wB.x2, wB.y2);
-          if (proj.dist <= eps && proj.t > 0.02 && proj.t < 0.98) {
-            const exists = splitPointsByWall[j].some(p => Math.hypot(p.x - proj.x, p.y - proj.y) <= eps);
-            if (!exists) {
-              splitPointsByWall[j].push({ x: Math.round(proj.x), y: Math.round(proj.y), t: proj.t });
-            }
-          }
-        }
-      }
+function nearestWall(pt) {
+  let best = null;
+  let minD = 28;
+  for (const w of state.walls) {
+    const dx = w.x2 - w.x1;
+    const dy = w.y2 - w.y1;
+    const len2 = dx * dx + dy * dy;
+    if (len2 === 0) continue;
+    let t = ((pt.x - w.x1) * dx + (pt.y - w.y1) * dy) / len2;
+    t = Math.max(0.1, Math.min(0.9, t));
+    const proj = { x: w.x1 + t * dx, y: w.y1 + t * dy };
+    const d = dist(pt, proj);
+    if (d < minD) {
+      minD = d;
+      best = { wall: w, ratio: t, point: proj };
     }
-
-    const segments = [];
-    for (let i = 0; i < state.walls.length; i++) {
-      const pts = splitPointsByWall[i].sort((a, b) => a.t - b.t);
-      for (let k = 0; k < pts.length - 1; k++) {
-        if (Math.hypot(pts[k + 1].x - pts[k].x, pts[k + 1].y - pts[k].y) >= 10) {
-          segments.push({
-            id: `${state.walls[i].id}_s${k}`,
-            x1: pts[k].x,
-            y1: pts[k].y,
-            x2: pts[k + 1].x,
-            y2: pts[k + 1].y
-          });
-        }
-      }
-    }
-    return segments;
   }
+  return best;
+}
 
-  function findAllClosedRooms() {
-    if (state.walls.length < 3) return [];
-    const segments = buildPlanarSegments();
-    const key = (x, y) => `${Math.round(x)},${Math.round(y)}`;
-    const adj = new Map();
+function tryDetectNewRoom() {
+  if (state.walls.length < 3) return;
+  const last = state.walls[state.walls.length - 1];
+  const visited = [];
+  let curr = { x: last.x2, y: last.y2 };
+  const target = { x: last.x1, y: last.y1 };
+  const usedIds = new Set([last.id]);
+  visited.push(target, curr);
 
-    for (const s of segments) {
-      const k1 = key(s.x1, s.y1);
-      const k2 = key(s.x2, s.y2);
-      if (k1 === k2) continue;
-      if (!adj.has(k1)) adj.set(k1, []);
-      if (!adj.has(k2)) adj.set(k2, []);
-      adj.get(k1).push({ x: s.x2, y: s.y2, k: k2, id: s.id });
-      adj.get(k2).push({ x: s.x1, y: s.y1, k: k1, id: s.id });
-    }
-
-    const usedHalfEdges = new Set();
-    const rawCells = [];
-
-    for (const s of segments) {
-      const dirs = [
-        { from: { x: s.x1, y: s.y1, k: key(s.x1, s.y1) }, to: { x: s.x2, y: s.y2, k: key(s.x2, s.y2) } },
-        { from: { x: s.x2, y: s.y2, k: key(s.x2, s.y2) }, to: { x: s.x1, y: s.y1, k: key(s.x1, s.y1) } }
-      ];
-
-      for (const d of dirs) {
-        const edgeKey = `${d.from.k}->${d.to.k}`;
-        if (usedHalfEdges.has(edgeKey)) continue;
-
-        const poly = [d.from];
-        const visitedEdges = [];
-        let currFrom = d.from;
-        let currTo = d.to;
-        let closed = false;
-
-        for (let step = 0; step < 30; step++) {
-          const ek = `${currFrom.k}->${currTo.k}`;
-          visitedEdges.push(ek);
-          poly.push(currTo);
-
-          if (currTo.k === d.from.k && poly.length - 1 >= 3) {
-            poly.pop();
-            closed = true;
-            break;
-          }
-
-          const incomingAngle = Math.atan2(currFrom.y - currTo.y, currFrom.x - currTo.x);
-          const nbs = (adj.get(currTo.k) || []).filter(nb => nb.k !== currFrom.k);
-          if (!nbs.length) break;
-
-          let bestNb = null;
-          let bestAngleDiff = Infinity;
-          for (const nb of nbs) {
-            const outAngle = Math.atan2(nb.y - currTo.y, nb.x - currTo.x);
-            let diff = incomingAngle - outAngle;
-            while (diff <= 0) diff += Math.PI * 2;
-            if (diff < bestAngleDiff) {
-              bestAngleDiff = diff;
-              bestNb = nb;
-            }
-          }
-
-          if (!bestNb) break;
-          currFrom = currTo;
-          currTo = { x: bestNb.x, y: bestNb.y, k: bestNb.k };
-        }
-
-        if (closed && poly.length >= 3) {
-          const signedArea = computeSignedAreaCm2(poly) / 10000;
-          if (signedArea >= 0.4) {
-            visitedEdges.forEach(k => usedHalfEdges.add(k));
-            rawCells.push({ poly, areaM2: signedArea });
-          }
-        }
-      }
-    }
-
-    const uniqueCells = [];
-    const seen = new Set();
-    for (const cell of rawCells) {
-      const sig = cell.poly.map(p => p.k).sort().join("|");
-      if (!seen.has(sig)) {
-        seen.add(sig);
-        uniqueCells.push(cell);
-      }
-    }
-
-    const filteredCells = uniqueCells.filter((cell, i) => {
-      const containsOthers = uniqueCells.some((other, j) => {
-        if (i === j || other.areaM2 >= cell.areaM2 * 0.92) return false;
-        const ocx = other.poly.reduce((s, p) => s + p.x, 0) / other.poly.length;
-        const ocy = other.poly.reduce((s, p) => s + p.y, 0) / other.poly.length;
-        return isPointInPolygon(ocx, ocy, cell.poly);
-      });
-      return !containsOthers;
-    });
-
-    return filteredCells.map((cell, idx) => {
-      const perimCm = computePolygonPerimeterCm(cell.poly);
-      const cx = cell.poly.reduce((s, p) => s + p.x, 0) / cell.poly.length;
-      const cy = cell.poly.reduce((s, p) => s + p.y, 0) / cell.poly.length;
-      return {
-        index: idx + 1,
-        name: `Raum ${idx + 1}`,
-        poly: cell.poly,
-        areaM2: cell.areaM2,
-        perimCm,
-        cx,
-        cy
+  for (let step = 0; step < 12; step++) {
+    const nextWall = state.walls.find(w => !usedIds.has(w.id) && (
+      (Math.abs(w.x1 - curr.x) < 4 && Math.abs(w.y1 - curr.y) < 4) ||
+      (Math.abs(w.x2 - curr.x) < 4 && Math.abs(w.y2 - curr.y) < 4)
+    ));
+    if (!nextWall) break;
+    usedIds.add(nextWall.id);
+    const nextPt = (Math.abs(nextWall.x1 - curr.x) < 4 && Math.abs(nextWall.y1 - curr.y) < 4)
+      ? { x: nextWall.x2, y: nextWall.y2 }
+      : { x: nextWall.x1, y: nextWall.y1 };
+    if (Math.abs(nextPt.x - target.x) < 4 && Math.abs(nextPt.y - target.y) < 4 && visited.length >= 3) {
+      const idx = state.rooms.length + 1;
+      const newRoom = {
+        id: "room_" + Date.now(),
+        name: "Raum " + idx,
+        presetType: "standard",
+        polygon: visited,
+        label: { offsetX: 0, offsetY: 0, rotationDeg: 0 },
+        material: {
+          category: "parkett",
+          manufacturer: "Tarkett",
+          customManufacturer: "",
+          model: "",
+          lengthMm: 2000,
+          widthMm: 190,
+          thicknessMm: 14,
+          layingPattern: "englisch_parallel",
+          wastePercent: 10
+        },
+        future: { layers: [], furniture: [] }
       };
-    });
+      state.rooms.push(newRoom);
+      state.selectedRoomId = newRoom.id;
+      syncUI();
+      break;
+    }
+    visited.push(nextPt);
+    curr = nextPt;
   }
+}
 
-  function computeSignedAreaCm2(poly) {
-    if (!poly || poly.length < 3) return 0;
-    let sum = 0;
-    for (let i = 0; i < poly.length; i++) {
-      const j = (i + 1) % poly.length;
-      sum += poly[i].x * poly[j].y - poly[j].x * poly[i].y;
-    }
-    return sum / 2;
-  }
+function render() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-  function computePolygonPerimeterCm(poly) {
-    if (!poly || poly.length < 2) return 0;
-    let sum = 0;
-    for (let i = 0; i < poly.length; i++) {
-      const j = (i + 1) % poly.length;
-      sum += Math.hypot(poly[j].x - poly[i].x, poly[j].y - poly[i].y);
-    }
-    return sum;
-  }
-
-  function isPointInPolygon(x, y, poly) {
-    if (!poly || poly.length < 3) return false;
-    let inside = false;
-    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-      const xi = poly[i].x, yi = poly[i].y;
-      const xj = poly[j].x, yj = poly[j].y;
-      const intersect = ((yi > y) !== (yj > y)) &&
-        (x < (xj - xi) * (y - yi) / ((yj - yi) || 1e-9) + xi);
-      if (intersect) inside = !inside;
-    }
-    return inside;
-  }
-
-  function updateMetrics() {
-    const rooms = findAllClosedRooms();
-    document.getElementById("roomCountInfo").textContent =
-      rooms.length === 1 ? "1 Raum" : `${rooms.length} Räume`;
-
-    let totalPerimeterCm = 0;
-    for (const w of state.walls) {
-      totalPerimeterCm += wallLengthCm(w);
-    }
-
-    let doorDeductionCm = 0;
-    for (const op of state.openings) {
-      if (op.type === "door" && op.subType !== "door-balcony") {
-        doorDeductionCm += op.widthCm;
-      }
-    }
-
-    const skirtingCm = Math.max(0, totalPerimeterCm - doorDeductionCm);
-    const totalAreaM2 = rooms.reduce((acc, r) => acc + r.areaM2, 0);
-
-    document.getElementById("valArea").textContent = totalAreaM2.toFixed(2).replace(".", ",") + " m²";
-    document.getElementById("valPerimeter").textContent = formatMeters(totalPerimeterCm) + " lfm";
-    document.getElementById("valSkirting").textContent = formatMeters(skirtingCm) + " lfm";
-  }
-
-  function render() {
-    const rect = wrapper.getBoundingClientRect();
-    ctx.clearRect(0, 0, rect.width, rect.height);
-
-    ctx.fillStyle = "#f8fafc";
-    ctx.fillRect(0, 0, rect.width, rect.height);
-
-    drawGrid(rect.width, rect.height);
-
-    ctx.save();
-    ctx.translate(view.offsetX, view.offsetY);
-    ctx.scale(view.scale, view.scale);
-
-    const rooms = findAllClosedRooms();
-    const combinedPoly = rooms.length > 0 ? rooms[0].poly : null;
-
-    for (const room of rooms) {
-      drawSingleRoom(room);
-    }
-
-    for (const w of state.walls) {
-      drawWallInterior(w);
-    }
-    for (const w of state.walls) {
-      const isSel = selectedItem && selectedItem.kind === "wall" && selectedItem.id === w.id;
-      drawWallOutline(w, isSel);
-    }
-
-    if (isDrawing && drawStart && drawCurrent) {
-      drawPreviewWall(drawStart, drawCurrent);
-    }
-
-    for (const op of state.openings) {
-      const wall = state.walls.find(w => w.id === op.wallId);
-      if (!wall) continue;
-      const isSel = selectedItem && selectedItem.kind === "opening" && selectedItem.id === op.id;
-      drawOpeningWithReveal(op, wall, isSel);
-    }
-
-    for (const w of state.walls) {
-      const isSel = selectedItem && selectedItem.kind === "wall" && selectedItem.id === w.id;
-      if (showAllDimensions || isSel) {
-        drawFineWallDimension(w, isSel, combinedPoly);
-      }
-    }
-
-    for (const note of state.notes) {
-      const isSel = selectedItem && selectedItem.kind === "note" && selectedItem.id === note.id;
-      drawNote(note, isSel);
-    }
-
-    ctx.restore();
-  }
-
-  function drawGrid(width, height) {
-    const topLeft = screenToWorld(0, 0);
-    const bottomRight = screenToWorld(width, height);
-
-    const startX = Math.floor(topLeft.x / GRID_MINOR) * GRID_MINOR;
-    const endX = Math.ceil(bottomRight.x / GRID_MINOR) * GRID_MINOR;
-    const startY = Math.floor(topLeft.y / GRID_MINOR) * GRID_MINOR;
-    const endY = Math.ceil(bottomRight.y / GRID_MINOR) * GRID_MINOR;
-
-    ctx.lineWidth = 1;
-    for (let x = startX; x <= endX; x += GRID_MINOR) {
-      const sx = x * view.scale + view.offsetX;
-      ctx.strokeStyle = x % GRID_MAJOR === 0 ? "#cbd5e1" : "#e2e8f0";
-      ctx.beginPath();
-      ctx.moveTo(sx, 0);
-      ctx.lineTo(sx, height);
-      ctx.stroke();
-    }
-
-    for (let y = startY; y <= endY; y += GRID_MINOR) {
-      const sy = y * view.scale + view.offsetY;
-      ctx.strokeStyle = y % GRID_MAJOR === 0 ? "#cbd5e1" : "#e2e8f0";
-      ctx.beginPath();
-      ctx.moveTo(0, sy);
-      ctx.lineTo(width, sy);
-      ctx.stroke();
-    }
-  }
-
-  function drawSingleRoom(room) {
-    const { poly, name, areaM2, perimCm, cx, cy } = room;
-    ctx.save();
+  for (const room of state.rooms) {
+    if (!room.polygon || room.polygon.length < 3) continue;
     ctx.beginPath();
-    ctx.moveTo(poly[0].x, poly[0].y);
-    for (let i = 1; i < poly.length; i++) {
-      ctx.lineTo(poly[i].x, poly[i].y);
+    ctx.moveTo(room.polygon[0].x, room.polygon[0].y);
+    for (let i = 1; i < room.polygon.length; i++) {
+      ctx.lineTo(room.polygon[i].x, room.polygon[i].y);
     }
     ctx.closePath();
-
-    const palette = [
-      "rgba(56, 189, 248, 0.09)",
-      "rgba(249, 115, 22, 0.09)",
-      "rgba(16, 185, 129, 0.09)",
-      "rgba(139, 92, 246, 0.09)"
-    ];
-    ctx.fillStyle = state.pattern !== "none"
-      ? "rgba(217, 119, 6, 0.10)"
-      : palette[(room.index - 1) % palette.length];
+    ctx.fillStyle = room.id === state.selectedRoomId
+      ? "rgba(249, 115, 22, 0.12)"
+      : "rgba(148, 163, 184, 0.12)";
     ctx.fill();
-
-    if (state.pattern !== "none") {
-      ctx.clip();
-      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      for (const p of poly) {
-        minX = Math.min(minX, p.x);
-        minY = Math.min(minY, p.y);
-        maxX = Math.max(maxX, p.x);
-        maxY = Math.max(maxY, p.y);
-      }
-
-      ctx.strokeStyle = "rgba(180, 83, 9, 0.30)";
-      ctx.lineWidth = 1.1 / view.scale;
-
-      if (state.pattern === "plank-0") {
-        for (let y = minY; y <= maxY; y += 20) {
-          ctx.beginPath();
-          ctx.moveTo(minX, y);
-          ctx.lineTo(maxX, y);
-          ctx.stroke();
-        }
-      } else if (state.pattern === "plank-90") {
-        for (let x = minX; x <= maxX; x += 20) {
-          ctx.beginPath();
-          ctx.moveTo(x, minY);
-          ctx.lineTo(x, maxY);
-          ctx.stroke();
-        }
-      } else if (state.pattern === "plank-45") {
-        const span = (maxX - minX) + (maxY - minY);
-        for (let d = -span; d <= span; d += 25) {
-          ctx.beginPath();
-          ctx.moveTo(minX + d, minY);
-          ctx.lineTo(minX + d - (maxY - minY), maxY);
-          ctx.stroke();
-        }
-      } else if (state.pattern === "herringbone") {
-        const size = 28;
-        for (let y = minY - size * 2; y <= maxY + size * 2; y += size) {
-          for (let x = minX - size * 2; x <= maxX + size * 2; x += size * 2) {
-            ctx.beginPath();
-            ctx.moveTo(x, y);
-            ctx.lineTo(x + size, y - size);
-            ctx.lineTo(x + size * 2, y);
-            ctx.stroke();
-          }
-        }
-      }
-    }
-
-    const titleSize = Math.max(10.5, 11.5 / view.scale);
-    const valSize = Math.max(11.5, 13 / view.scale);
-    const subSize = Math.max(9.5, 10.5 / view.scale);
-
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-
-    ctx.font = `700 ${titleSize}px sans-serif`;
-    drawCleanHaloText(name, cx, cy - 14 / view.scale, "#475569", 3.5 / view.scale);
-
-    ctx.font = `800 ${valSize}px sans-serif`;
-    drawCleanHaloText(`${areaM2.toFixed(2).replace(".", ",")} m²`, cx, cy, "#0f172a", 3.8 / view.scale);
-
-    ctx.font = `600 ${subSize}px sans-serif`;
-    drawCleanHaloText(`${formatMeters(perimCm)} m`, cx, cy + 14 / view.scale, "#334155", 3.5 / view.scale);
-
-    ctx.restore();
   }
 
-  function isEndpointConnected(x, y, excludeWallId) {
-    const eps = 3;
-    for (const other of state.walls) {
-      if (other.id === excludeWallId) continue;
-      const proj = projectPointOnSegment(x, y, other.x1, other.y1, other.x2, other.y2);
-      if (proj.dist < eps) return true;
-    }
-    return false;
-  }
-
-  function drawWallInterior(w) {
-    const len = wallLengthCm(w);
-    if (len < 1) return;
-    const thick = getWallThickness(w);
-    const meta = getWallTypeMeta(w);
-    const angle = Math.atan2(w.y2 - w.y1, w.x2 - w.x1);
-
-    ctx.save();
-    ctx.translate(w.x1, w.y1);
-    ctx.rotate(angle);
-    ctx.fillStyle = meta.isPartition ? "#f1f5f9" : "#ffffff";
-    ctx.fillRect(0, -thick / 2, len, thick);
-    ctx.restore();
-  }
-
-  function drawWallOutline(w, isSelected) {
-    const len = wallLengthCm(w);
-    if (len < 1) return;
-    const thick = getWallThickness(w);
-    const halfT = thick / 2;
-    const meta = getWallTypeMeta(w);
-    const angle = Math.atan2(w.y2 - w.y1, w.x2 - w.x1);
-    const lineW = isSelected ? Math.max(2, 2.2 / view.scale) : Math.max(1.3, 1.6 / view.scale);
-
-    ctx.save();
-    ctx.translate(w.x1, w.y1);
-    ctx.rotate(angle);
-
-    ctx.strokeStyle = isSelected ? "#f97316" : (meta.isPartition ? "#475569" : "#1e293b");
-    ctx.lineWidth = lineW;
-    ctx.lineCap = "square";
-
-    if (meta.isPartition && !isSelected) {
-      ctx.setLineDash([6 / view.scale, 3 / view.scale]);
-    }
-
+  for (const w of state.walls) {
     ctx.beginPath();
-    ctx.moveTo(0, -halfT);
-    ctx.lineTo(len, -halfT);
-    ctx.moveTo(0, halfT);
-    ctx.lineTo(len, halfT);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    const connStart = isEndpointConnected(w.x1, w.y1, w.id);
-    const connEnd = isEndpointConnected(w.x2, w.y2, w.id);
-
-    ctx.beginPath();
-    if (!connStart) {
-      ctx.moveTo(0, -halfT);
-      ctx.lineTo(0, halfT);
-    }
-    if (!connEnd) {
-      ctx.moveTo(len, -halfT);
-      ctx.lineTo(len, halfT);
-    }
+    ctx.moveTo(w.x1, w.y1);
+    ctx.lineTo(w.x2, w.y2);
+    ctx.lineWidth = 6;
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "#1e293b";
     ctx.stroke();
 
-    if (isSelected) {
-      ctx.fillStyle = "#f97316";
-      const r = 4.5 / view.scale;
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.arc(len, 0, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    ctx.restore();
-  }
-
-  function drawCleanHaloText(text, x, y, color, haloWidth) {
-    ctx.save();
-    ctx.lineJoin = "round";
-    ctx.miterLimit = 2;
-    ctx.strokeStyle = "rgba(248, 250, 252, 0.94)";
-    ctx.lineWidth = haloWidth;
-    ctx.strokeText(text, x, y);
-    ctx.fillStyle = color;
-    ctx.fillText(text, x, y);
-    ctx.restore();
-  }
-
-  function drawFineWallDimension(w, isSelected, poly) {
-    const len = wallLengthCm(w);
-    if (len <= 12) return;
-    const thick = getWallThickness(w);
-    const meta = getWallTypeMeta(w);
+    const lenM = dist({ x: w.x1, y: w.y1 }, { x: w.x2, y: w.y2 }) / SCALE_PX_PER_M;
     const mx = (w.x1 + w.x2) / 2;
     const my = (w.y1 + w.y2) / 2;
-    let angle = Math.atan2(w.y2 - w.y1, w.x2 - w.x1);
+    ctx.fillStyle = "#475569";
+    ctx.font = "600 11px sans-serif";
+    ctx.fillText(lenM.toFixed(2) + " m", mx + 4, my - 6);
+  }
 
-    const nx1 = -Math.sin(angle);
-    const ny1 = Math.cos(angle);
-    const testDist = thick / 2 + 15;
+  if (state.drawingWallStart && state.drawingCurrentPt) {
+    ctx.beginPath();
+    ctx.moveTo(state.drawingWallStart.x, state.drawingWallStart.y);
+    ctx.lineTo(state.drawingCurrentPt.x, state.drawingCurrentPt.y);
+    ctx.lineWidth = 4;
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = "#f97316";
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
 
-    let side = 1;
-    if (poly && isPointInPolygon(mx + nx1 * testDist, my + ny1 * testDist, poly)) {
-      side = -1;
+  for (const op of state.openings) {
+    const w = state.walls.find(wall => wall.id === op.wallId);
+    if (!w) continue;
+    const px = w.x1 + (w.x2 - w.x1) * op.posRatio;
+    const py = w.y1 + (w.y2 - w.y1) * op.posRatio;
+    const angle = Math.atan2(w.y2 - w.y1, w.x2 - w.x1);
+    const widthPx = Math.max(18, (op.widthCm / 100) * SCALE_PX_PER_M);
+    const meta = OPENING_CATALOG[op.type] || { kind: "door" };
+
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(angle);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(-widthPx / 2, -4, widthPx, 8);
+
+    if (meta.kind === "door") {
+      ctx.strokeStyle = op.deductBaseboard ? "#ea580c" : "#0284c7";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-widthPx / 2, -4, widthPx, 8);
+      ctx.beginPath();
+      const dir = op.swing === "aussen" ? -1 : 1;
+      ctx.arc(-widthPx / 2, 0, widthPx * 0.85, 0, dir * Math.PI / 2, dir < 0);
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = "#0284c7";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-widthPx / 2, -4, widthPx, 8);
+      ctx.beginPath();
+      ctx.moveTo(-widthPx / 2, 0);
+      ctx.lineTo(widthPx / 2, 0);
+      ctx.stroke();
     }
 
-    const wallOpenings = state.openings.filter(o => o.wallId === w.id && o.type === "door");
-    for (const op of wallOpenings) {
-      const dirSide = (op.flip % 2 === 0) ? 1 : -1;
-      if (dirSide === side) {
-        side = -side;
+    ctx.restore();
+  }
+
+  for (const room of state.rooms) {
+    const center = getPolygonCenter(room.polygon);
+    const lx = center.x + (room.label?.offsetX || 0);
+    const ly = center.y + (room.label?.offsetY || 0);
+    const rot = ((room.label?.rotationDeg || 0) * Math.PI) / 180;
+    const stats = calcRoomBaseboard(room);
+
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.rotate(rot);
+
+    ctx.fillStyle = "rgba(255,255,255,0.92)";
+    ctx.strokeStyle = room.id === state.selectedRoomId ? "#f97316" : "#94a3b8";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(-64, -26, 128, 52, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#0f172a";
+    ctx.font = "700 12px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(room.name || "Raum", 0, -8);
+
+    ctx.fillStyle = "#334155";
+    ctx.font = "600 10.5px sans-serif";
+    ctx.fillText(`${stats.areaM2.toFixed(2)} m²`, 0, 7);
+
+    ctx.fillStyle = "#c2410c";
+    ctx.fillText(`Sockel: ${stats.netBaseboardLfm.toFixed(2)} m¹`, 0, 20);
+
+    ctx.restore();
+  }
+}
+
+function getCanvasPoint(evt) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: evt.clientX - rect.left,
+    y: evt.clientY - rect.top
+  };
+}
+
+canvas.addEventListener("pointerdown", (e) => {
+  const pt = getCanvasPoint(e);
+  const snapped = { x: snap(pt.x), y: snap(pt.y) };
+
+  if (state.activeTool === "wall") {
+    state.drawingWallStart = snapped;
+    state.drawingCurrentPt = snapped;
+  } else if (state.activeTool === "label") {
+    for (const room of state.rooms) {
+      const c = getPolygonCenter(room.polygon);
+      const lx = c.x + (room.label?.offsetX || 0);
+      const ly = c.y + (room.label?.offsetY || 0);
+      if (Math.abs(pt.x - lx) <= 68 && Math.abs(pt.y - ly) <= 30) {
+        state.selectedRoomId = room.id;
+        state.draggingLabelRoomId = room.id;
+        state.dragOffset = { x: pt.x - lx, y: pt.y - ly };
+        syncUI();
         break;
       }
     }
-
-    const offsetDist = thick / 2 + 11 / view.scale;
-    const tx = mx + nx1 * offsetDist * side;
-    const ty = my + ny1 * offsetDist * side;
-
-    if (angle > Math.PI / 2 || angle <= -Math.PI / 2) {
-      angle += Math.PI;
-    }
-
-    ctx.save();
-    ctx.translate(tx, ty);
-    ctx.rotate(angle);
-
-    const fontSize = Math.max(10.5, 11.5 / view.scale);
-    ctx.font = `${isSelected ? "700" : "600"} ${fontSize}px sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-
-    const tagPrefix = meta.isPartition ? "TW " : "";
-    const label = isSelected
-      ? `${tagPrefix}${formatMeters(len)} m (${thick} cm)`
-      : `${tagPrefix}${formatMeters(len)} m`;
-
-    drawCleanHaloText(label, 0, 0, isSelected ? "#ea580c" : "#334155", 3.5 / view.scale);
-    ctx.restore();
-  }
-
-  function drawPreviewWall(p1, p2) {
-    const len = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-    if (len < 2) return;
-    const thick = state.defaultWallThickness || 25;
-    const halfT = thick / 2;
-    let angle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
-
-    ctx.save();
-    ctx.translate(p1.x, p1.y);
-    ctx.rotate(angle);
-
-    ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
-    ctx.fillRect(0, -halfT, len, thick);
-
-    ctx.strokeStyle = "#f97316";
-    ctx.lineWidth = Math.max(1.5, 1.8 / view.scale);
-    ctx.setLineDash([7 / view.scale, 5 / view.scale]);
-
-    ctx.beginPath();
-    ctx.moveTo(0, -halfT);
-    ctx.lineTo(len, -halfT);
-    ctx.moveTo(0, halfT);
-    ctx.lineTo(len, halfT);
-    ctx.moveTo(0, -halfT);
-    ctx.lineTo(0, halfT);
-    ctx.moveTo(len, -halfT);
-    ctx.lineTo(len, halfT);
-    ctx.stroke();
-
-    ctx.restore();
-
-    const mx = (p1.x + p2.x) / 2;
-    const my = (p1.y + p2.y) / 2;
-    const nx = -Math.sin(angle) * (halfT + 13 / view.scale);
-    const ny = Math.cos(angle) * (halfT + 13 / view.scale);
-    if (angle > Math.PI / 2 || angle <= -Math.PI / 2) angle += Math.PI;
-
-    ctx.save();
-    ctx.translate(mx - nx, my - ny);
-    ctx.rotate(angle);
-    const fontSize = Math.max(11, 12 / view.scale);
-    ctx.font = `700 ${fontSize}px sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    drawCleanHaloText(`${formatMeters(len)} m · ${thick} cm`, 0, 0, "#ea580c", 4 / view.scale);
-    ctx.restore();
-  }
-
-  function drawOpeningWithReveal(op, wall, isSelected) {
-    const dx = wall.x2 - wall.x1;
-    const dy = wall.y2 - wall.y1;
-    const len = Math.hypot(dx, dy);
-    if (len < 10) return;
-
-    const thick = getWallThickness(wall);
-    const halfT = thick / 2;
-    const angle = Math.atan2(dy, dx);
-    const meta = getOpeningMeta(op);
-
-    const cx = wall.x1 + dx * op.t;
-    const cy = wall.y1 + dy * op.t;
-    const halfW = op.widthCm / 2;
-    const lineW = isSelected ? Math.max(2, 2.2 / view.scale) : Math.max(1.3, 1.6 / view.scale);
-    const activeColor = isSelected ? "#f97316" : (meta.isExterior ? "#0369a1" : "#0284c7");
-
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(angle);
-
-    ctx.fillStyle = "#f8fafc";
-    ctx.fillRect(-halfW, -halfT - 2.5 / view.scale, op.widthCm, thick + 5 / view.scale);
-
-    ctx.strokeStyle = isSelected ? "#f97316" : "#1e293b";
-    ctx.lineWidth = lineW;
-    ctx.beginPath();
-    ctx.moveTo(-halfW, -halfT);
-    ctx.lineTo(-halfW, halfT);
-    ctx.moveTo(halfW, -halfT);
-    ctx.lineTo(halfW, halfT);
-    ctx.stroke();
-
-    if (op.type === "door") {
-      const dirSide = (op.flip % 2 === 0) ? 1 : -1;
-      const hingeSide = (Math.floor(op.flip / 2) % 2 === 0) ? -1 : 1;
-      const hingeX = hingeSide * halfW;
-      const hingeY = dirSide * halfT;
-
-      if (meta.kind === "sliding") {
-        ctx.strokeStyle = "#64748b";
-        ctx.lineWidth = 1.2 / view.scale;
-        ctx.beginPath();
-        ctx.moveTo(-halfW * 1.15, dirSide * (halfT + 3 / view.scale));
-        ctx.lineTo(halfW * 1.15, dirSide * (halfT + 3 / view.scale));
-        ctx.stroke();
-
-        ctx.strokeStyle = activeColor;
-        ctx.lineWidth = Math.max(2.2, 2.5 / view.scale);
-        ctx.beginPath();
-        ctx.moveTo(-halfW, dirSide * (halfT + 3 / view.scale));
-        ctx.lineTo(halfW * 0.85, dirSide * (halfT + 3 / view.scale));
-        ctx.stroke();
-      } else if (meta.kind === "double") {
-        const leafLen = op.widthCm / 2;
-        ctx.strokeStyle = activeColor;
-        ctx.lineWidth = Math.max(2, 2.3 / view.scale);
-
-        ctx.beginPath();
-        ctx.moveTo(-halfW, hingeY);
-        ctx.lineTo(-halfW, hingeY + dirSide * leafLen);
-        ctx.moveTo(halfW, hingeY);
-        ctx.lineTo(halfW, hingeY + dirSide * leafLen);
-        ctx.stroke();
-
-        ctx.setLineDash([3.5 / view.scale, 3.5 / view.scale]);
-        ctx.lineWidth = 1.1 / view.scale;
-        ctx.beginPath();
-        ctx.arc(-halfW, hingeY, leafLen, dirSide > 0 ? 0 : -Math.PI / 2, dirSide > 0 ? Math.PI / 2 : 0);
-        ctx.moveTo(halfW + leafLen, hingeY);
-        ctx.arc(halfW, hingeY, leafLen, dirSide > 0 ? Math.PI / 2 : Math.PI, dirSide > 0 ? Math.PI : 1.5 * Math.PI);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      } else {
-        ctx.strokeStyle = activeColor;
-        ctx.lineWidth = Math.max(2, 2.4 / view.scale);
-        ctx.beginPath();
-        ctx.moveTo(hingeX, hingeY);
-        ctx.lineTo(hingeX, hingeY + dirSide * op.widthCm);
-        ctx.stroke();
-
-        ctx.setLineDash([4 / view.scale, 4 / view.scale]);
-        ctx.lineWidth = 1.2 / view.scale;
-        ctx.beginPath();
-        if (hingeSide < 0) {
-          ctx.arc(hingeX, hingeY, op.widthCm, dirSide > 0 ? 0 : -Math.PI / 2, dirSide > 0 ? Math.PI / 2 : 0);
-        } else {
-          ctx.arc(hingeX, hingeY, op.widthCm, dirSide > 0 ? Math.PI / 2 : Math.PI, dirSide > 0 ? Math.PI : 1.5 * Math.PI);
-        }
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        if (meta.kind === "balcony") {
-          ctx.strokeStyle = "#0ea5e9";
-          ctx.lineWidth = 1.4 / view.scale;
-          ctx.beginPath();
-          ctx.moveTo(-halfW, 0);
-          ctx.lineTo(halfW, 0);
-          ctx.stroke();
-        }
-      }
-
-      if (showAllDimensions || isSelected) {
-        ctx.save();
-        const labelX = 0;
-        const labelY = hingeY + dirSide * (op.widthCm * 0.42);
-        ctx.translate(labelX, labelY);
-        ctx.rotate(-angle);
-        const fontSize = Math.max(9.5, 10.5 / view.scale);
-        ctx.font = `700 ${fontSize}px sans-serif`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        drawCleanHaloText(`${Math.round(op.widthCm)}`, 0, 0, isSelected ? "#ea580c" : "#0284c7", 3 / view.scale);
-        ctx.restore();
-      }
-    } else {
-      ctx.strokeStyle = "#94a3b8";
-      ctx.lineWidth = 1 / view.scale;
-      ctx.beginPath();
-      ctx.moveTo(-halfW, -halfT);
-      ctx.lineTo(halfW, -halfT);
-      ctx.moveTo(-halfW, halfT);
-      ctx.lineTo(halfW, halfT);
-      ctx.stroke();
-
-      const frameH = Math.min(8, thick * 0.34);
-      ctx.strokeStyle = activeColor;
-      ctx.lineWidth = Math.max(1.5, 1.7 / view.scale);
-      ctx.strokeRect(-halfW, -frameH / 2, op.widthCm, frameH);
-
-      ctx.beginPath();
-      ctx.moveTo(-halfW, 0);
-      ctx.lineTo(halfW, 0);
-      if (meta.kind === "double" || meta.kind === "wide") {
-        ctx.moveTo(0, -frameH / 2);
-        ctx.lineTo(0, frameH / 2);
-      }
-      ctx.stroke();
-
-      if (showAllDimensions || isSelected) {
-        ctx.save();
-        ctx.translate(0, -(halfT + 10 / view.scale));
-        let textAng = 0;
-        if (angle > Math.PI / 2 || angle <= -Math.PI / 2) textAng = Math.PI;
-        ctx.rotate(textAng);
-        const fontSize = Math.max(9.5, 10.5 / view.scale);
-        ctx.font = `700 ${fontSize}px sans-serif`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        drawCleanHaloText(`${Math.round(op.widthCm)}`, 0, 0, isSelected ? "#ea580c" : "#0284c7", 3 / view.scale);
-        ctx.restore();
-      }
-    }
-
-    ctx.restore();
-  }
-
-  function drawNote(note, isSelected) {
-    ctx.save();
-    const fontSize = Math.max(11, 12 / view.scale);
-    ctx.font = `600 ${fontSize}px sans-serif`;
-    const metrics = ctx.measureText(note.text);
-    const padX = 8 / view.scale;
-    const padY = 5 / view.scale;
-    const boxW = metrics.width + padX * 2;
-    const boxH = fontSize + padY * 2;
-
-    ctx.fillStyle = isSelected ? "#f97316" : "rgba(254, 240, 138, 0.92)";
-    ctx.strokeStyle = "#ca8a04";
-    ctx.lineWidth = 1.2 / view.scale;
-    ctx.beginPath();
-    ctx.roundRect(note.x - boxW / 2, note.y - boxH / 2, boxW, boxH, 5 / view.scale);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = isSelected ? "#fff" : "#1e293b";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(note.text, note.x, note.y);
-    ctx.restore();
-  }
-
-  function findElementAt(wx, wy) {
-    const baseHit = 22 / view.scale;
-
-    for (let i = state.notes.length - 1; i >= 0; i--) {
-      const n = state.notes[i];
-      if (Math.abs(wx - n.x) < 60 && Math.abs(wy - n.y) < 25) {
-        return { kind: "note", id: n.id };
-      }
-    }
-
-    for (let i = state.openings.length - 1; i >= 0; i--) {
-      const op = state.openings[i];
-      const wall = state.walls.find(w => w.id === op.wallId);
-      if (!wall) continue;
-      const ox = wall.x1 + (wall.x2 - wall.x1) * op.t;
-      const oy = wall.y1 + (wall.y2 - wall.y1) * op.t;
-      const hitRadius = Math.max(baseHit, op.widthCm * 0.55, getWallThickness(wall) / 2 + 8);
-      if (Math.hypot(wx - ox, wy - oy) < hitRadius) {
-        return { kind: "opening", id: op.id };
-      }
-    }
-
-    for (let i = state.walls.length - 1; i >= 0; i--) {
-      const w = state.walls[i];
-      const proj = projectPointOnSegment(wx, wy, w.x1, w.y1, w.x2, w.y2);
-      const wallHitDist = Math.max(baseHit, getWallThickness(w) / 2 + 8 / view.scale);
-      if (proj.dist < wallHitDist) {
-        return { kind: "wall", id: w.id };
-      }
-    }
-    return null;
-  }
-
-  function findNearestWall(wx, wy) {
-    let best = null;
-    let minDist = 45 / view.scale;
-    for (const w of state.walls) {
-      const proj = projectPointOnSegment(wx, wy, w.x1, w.y1, w.x2, w.y2);
-      const maxReach = Math.max(minDist, getWallThickness(w) / 2 + 18 / view.scale);
-      if (proj.dist < maxReach) {
-        minDist = proj.dist;
-        best = { wall: w, t: proj.t };
-      }
-    }
-    return best;
-  }
-
-  function selectElement(item) {
-    selectedItem = item;
-    const bar = document.getElementById("selectionBar");
-    const label = document.getElementById("selectionLabel");
-    const btnTypeMenu = document.getElementById("btnTypeMenu");
-    const btnEditLen = document.getElementById("btnEditLength");
-    const btnEditThick = document.getElementById("btnEditThickness");
-    const btnFlip = document.getElementById("btnFlipElement");
-
-    if (!item) {
-      bar.classList.add("hidden");
+  } else if (state.activeTool === "door" || state.activeTool === "window") {
+    const hit = nearestWall(pt);
+    if (hit) {
+      const typeVal = document.getElementById("openingType").value;
+      const room = getSelectedRoom();
+      const newOp = {
+        id: "op_" + Date.now(),
+        roomId: room ? room.id : null,
+        wallId: hit.wall.id,
+        type: typeVal,
+        widthCm: Number(document.getElementById("openingWidth").value) || 90,
+        heightCm: Number(document.getElementById("openingHeight").value) || 200,
+        side: document.getElementById("openingSide").value,
+        swing: document.getElementById("openingSwing").value,
+        deductBaseboard: document.getElementById("openingDeductBaseboard").checked,
+        posRatio: hit.ratio
+      };
+      state.openings.push(newOp);
+      syncUI();
       render();
-      return;
     }
+  } else if (state.activeTool === "select") {
+    const clickedRoom = state.rooms.find(r => pointInPolygon(pt, r.polygon));
+    if (clickedRoom) {
+      state.selectedRoomId = clickedRoom.id;
+      syncUI();
+      render();
+    }
+  }
+});
 
-    bar.classList.remove("hidden");
-    if (item.kind === "wall") {
-      const w = state.walls.find(x => x.id === item.id);
-      const thick = getWallThickness(w);
-      const meta = getWallTypeMeta(w);
-      label.textContent = `${meta.isPartition ? "Trennwand" : "Wand"}: ${formatMeters(wallLengthCm(w))} m · ${thick} cm`;
-      btnTypeMenu.style.display = "inline-block";
-      btnEditLen.textContent = "📏 Länge";
-      btnEditLen.style.display = "inline-block";
-      btnEditThick.style.display = "inline-block";
-      btnFlip.style.display = "none";
-    } else if (item.kind === "opening") {
-      const op = state.openings.find(x => x.id === item.id);
-      const meta = getOpeningMeta(op);
-      if (op.type === "door") {
-        label.textContent = `${meta.label} ${Math.round(op.widthCm)} cm (${getDoorSwingLabel(op.flip)})`;
-        btnFlip.style.display = "inline-block";
-      } else {
-        label.textContent = `${meta.label}: ${Math.round(op.widthCm)} cm`;
-        btnFlip.style.display = "none";
-      }
-      btnTypeMenu.style.display = "inline-block";
-      btnEditLen.textContent = "📏 Breite";
-      btnEditLen.style.display = "inline-block";
-      btnEditThick.style.display = "none";
-    } else if (item.kind === "note") {
-      label.textContent = "Raum-Notiz";
-      btnTypeMenu.style.display = "none";
-      btnEditLen.style.display = "none";
-      btnEditThick.style.display = "none";
-      btnFlip.style.display = "none";
+canvas.addEventListener("pointermove", (e) => {
+  const pt = getCanvasPoint(e);
+  if (state.activeTool === "wall" && state.drawingWallStart) {
+    state.drawingCurrentPt = { x: snap(pt.x), y: snap(pt.y) };
+    render();
+  } else if (state.activeTool === "label" && state.draggingLabelRoomId) {
+    const room = state.rooms.find(r => r.id === state.draggingLabelRoomId);
+    if (room) {
+      const c = getPolygonCenter(room.polygon);
+      room.label.offsetX = (pt.x - state.dragOffset.x) - c.x;
+      room.label.offsetY = (pt.y - state.dragOffset.y) - c.y;
+      render();
     }
+  }
+});
+
+canvas.addEventListener("pointerup", () => {
+  if (state.activeTool === "wall" && state.drawingWallStart && state.drawingCurrentPt) {
+    if (dist(state.drawingWallStart, state.drawingCurrentPt) >= 15) {
+      state.walls.push({
+        id: "w_" + Date.now(),
+        x1: state.drawingWallStart.x,
+        y1: state.drawingWallStart.y,
+        x2: state.drawingCurrentPt.x,
+        y2: state.drawingCurrentPt.y
+      });
+      tryDetectNewRoom();
+    }
+    state.drawingWallStart = null;
+    state.drawingCurrentPt = null;
     render();
   }
+  state.draggingLabelRoomId = null;
+});
 
-  function clearSelection() {
-    selectElement(null);
-  }
-
-  function openTypeModalForSelection() {
-    if (!selectedItem) return;
-    const listEl = document.getElementById("typeOptionsList");
-    listEl.innerHTML = "";
-
-    if (selectedItem.kind === "wall") {
-      const w = state.walls.find(x => x.id === selectedItem.id);
-      const curMeta = getWallTypeMeta(w);
-      document.getElementById("typeModalTitle").textContent = "Wand- oder Trennwand-Typ";
-      document.getElementById("typeModalHint").textContent = "Ausführung für diese Wand wählen:";
-
-      WALL_TYPES.forEach(wt => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "pattern-opt" + (curMeta.id === wt.id ? " selected" : "");
-        btn.innerHTML = `<span>${wt.label}</span><small>${wt.thickCm} cm</small>`;
-        btn.addEventListener("click", () => {
-          pushUndo();
-          w.wallType = wt.id;
-          w.thicknessCm = wt.thickCm;
-          document.getElementById("typeModal").classList.add("hidden");
-          selectElement(selectedItem);
-          render();
-        });
-        listEl.appendChild(btn);
-      });
-    } else if (selectedItem.kind === "opening") {
-      const op = state.openings.find(x => x.id === selectedItem.id);
-      const curMeta = getOpeningMeta(op);
-      const catalog = op.type === "door" ? DOOR_TYPES : WINDOW_TYPES;
-      document.getElementById("typeModalTitle").textContent =
-        op.type === "door" ? "Tür-Ausführung wählen" : "Fenster-Ausführung wählen";
-      document.getElementById("typeModalHint").textContent = "Typ & Standardbreite übernehmen:";
-
-      catalog.forEach(item => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "pattern-opt" + (curMeta.id === item.id ? " selected" : "");
-        btn.innerHTML = `<span>${item.label}</span><small>${item.defaultWidth} cm</small>`;
-        btn.addEventListener("click", () => {
-          pushUndo();
-          op.subType = item.id;
-          op.widthCm = item.defaultWidth;
-          document.getElementById("typeModal").classList.add("hidden");
-          selectElement(selectedItem);
-          updateMetrics();
-          render();
-        });
-        listEl.appendChild(btn);
-      });
-    }
-
-    document.getElementById("typeModal").classList.remove("hidden");
-  }
-
-  canvas.addEventListener("pointerdown", (e) => {
-    canvas.setPointerCapture(e.pointerId);
-    const rect = canvas.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-    activePointers.set(e.pointerId, { x: sx, y: sy });
-    pointerDownPos = { x: sx, y: sy };
-    pointerMoved = false;
-
-    if (activePointers.size === 2) {
-      isDrawing = false;
-      drawStart = null;
-      const pts = Array.from(activePointers.values());
-      lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-      lastPanCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
-      return;
-    }
-
-    const worldPt = screenToWorld(sx, sy);
-
-    if (currentTool === "wall") {
-      isDrawing = true;
-      drawStart = snapPoint(worldPt);
-      drawCurrent = drawStart;
-      clearSelection();
-    } else if (currentTool === "door" || currentTool === "window") {
-      const existing = findElementAt(worldPt.x, worldPt.y);
-      if (existing && existing.kind === "opening") {
-        const op = state.openings.find(o => o.id === existing.id);
-        if (op && op.type === "door") {
-          pushUndo();
-          op.flip = (op.flip + 1) % 4;
-          selectElement(existing);
-          render();
-          saveAutosave();
-          return;
-        }
-      }
-
-      const hit = findNearestWall(worldPt.x, worldPt.y);
-      if (hit) {
-        pushUndo();
-        const subId = currentTool === "door" ? state.defaultDoorType : state.defaultWindowType;
-        const catalog = currentTool === "door" ? DOOR_TYPES : WINDOW_TYPES;
-        const subMeta = catalog.find(c => c.id === subId) || catalog[0];
-        const newOp = {
-          id: "op_" + Date.now(),
-          type: currentTool,
-          subType: subMeta.id,
-          wallId: hit.wall.id,
-          t: Math.max(0.1, Math.min(0.9, hit.t)),
-          widthCm: subMeta.defaultWidth,
-          flip: 0
-        };
-        state.openings.push(newOp);
-        selectElement({ kind: "opening", id: newOp.id });
-        updateMetrics();
-        render();
-        saveAutosave();
-      }
-    } else if (currentTool === "note") {
-      openNoteModal(worldPt);
-    } else if (currentTool === "select") {
-      const hit = findElementAt(worldPt.x, worldPt.y);
-      if (hit && hit.kind === "opening" && selectedItem && selectedItem.kind === "opening" && selectedItem.id === hit.id) {
-        const op = state.openings.find(o => o.id === hit.id);
-        if (op && op.type === "door") {
-          pushUndo();
-          op.flip = (op.flip + 1) % 4;
-          selectElement(hit);
-          saveAutosave();
-        }
-      } else {
-        selectElement(hit);
-      }
-
-      if (hit && hit.kind === "opening") {
-        draggingOpening = state.openings.find(o => o.id === hit.id);
-      } else if (hit && hit.kind === "note") {
-        draggingNote = state.notes.find(n => n.id === hit.id);
-      }
-    }
+function syncUI() {
+  const roomSelect = document.getElementById("roomSelect");
+  roomSelect.innerHTML = "";
+  state.rooms.forEach(r => {
+    const opt = document.createElement("option");
+    opt.value = r.id;
+    opt.textContent = r.name || "Raum";
+    if (r.id === state.selectedRoomId) opt.selected = true;
+    roomSelect.appendChild(opt);
   });
 
-  canvas.addEventListener("pointermove", (e) => {
-    if (!activePointers.has(e.pointerId)) return;
-    const rect = canvas.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-    activePointers.set(e.pointerId, { x: sx, y: sy });
+  const room = getSelectedRoom();
+  if (!room) return;
 
-    if (pointerDownPos && Math.hypot(sx - pointerDownPos.x, sy - pointerDownPos.y) > 6) {
-      pointerMoved = true;
-    }
+  document.getElementById("roomName").value = room.name || "";
+  const stats = calcRoomBaseboard(room);
+  document.getElementById("statArea").textContent = `${stats.areaM2.toFixed(2)} m²`;
+  document.getElementById("statPerimeter").textContent = `${stats.perimeterLfm.toFixed(2)} lfm`;
+  document.getElementById("statDeduct").textContent = `-${stats.deductionLfm.toFixed(2)} lfm`;
+  document.getElementById("statBaseboard").textContent = `${stats.netBaseboardLfm.toFixed(2)} lfm`;
+  document.getElementById("labelAngleDisplay").textContent = `${room.label?.rotationDeg || 0}°`;
 
-    if (activePointers.size === 2) {
-      const pts = Array.from(activePointers.values());
-      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-      const center = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+  const mat = room.material;
+  document.getElementById("matCategory").value = mat.category;
+  const knownManu = ["Tarkett", "Gerflor", "Inko", "Weitzer"];
+  if (knownManu.includes(mat.manufacturer)) {
+    document.getElementById("matManufacturerSelect").value = mat.manufacturer;
+    document.getElementById("customManufacturerWrap").classList.add("hidden");
+  } else {
+    document.getElementById("matManufacturerSelect").value = "custom";
+    document.getElementById("customManufacturerWrap").classList.remove("hidden");
+    document.getElementById("matManufacturerCustom").value = mat.customManufacturer || mat.manufacturer || "";
+  }
+  document.getElementById("matModel").value = mat.model || "";
+  document.getElementById("matLength").value = mat.lengthMm || "";
+  document.getElementById("matWidth").value = mat.widthMm || "";
+  document.getElementById("matThickness").value = mat.thicknessMm || "";
+  document.getElementById("matWaste").value = mat.wastePercent ?? 10;
+  document.getElementById("matPattern").value = mat.layingPattern || "englisch_parallel";
 
-      if (lastPinchDist && lastPanCenter) {
-        const scaleFactor = dist / lastPinchDist;
-        const newScale = Math.max(0.25, Math.min(3.5, view.scale * scaleFactor));
-        view.offsetX = center.x - (center.x - view.offsetX) * (newScale / view.scale) + (center.x - lastPanCenter.x);
-        view.offsetY = center.y - (center.y - view.offsetY) * (newScale / view.scale) + (center.y - lastPanCenter.y);
-        view.scale = newScale;
-        render();
-      }
-      lastPinchDist = dist;
-      lastPanCenter = center;
-      return;
-    }
+  const wasteFactor = 1 + (Number(mat.wastePercent) || 0) / 100;
+  const neededM2 = stats.areaM2 * wasteFactor;
+  let extraInfo = "";
+  if (mat.lengthMm > 0 && mat.widthMm > 0) {
+    const pieceM2 = (mat.lengthMm / 1000) * (mat.widthMm / 1000);
+    const pieces = Math.ceil(neededM2 / pieceM2);
+    extraInfo = ` • ca. <strong>${pieces} Stk.</strong> (${mat.lengthMm}×${mat.widthMm}×${mat.thicknessMm || 0} mm)`;
+  }
+  document.getElementById("materialCalcSummary").innerHTML =
+    `Bedarf inkl. ${mat.wastePercent || 0}% Verschnitt: <strong>${neededM2.toFixed(2)} m²</strong>${extraInfo}`;
 
-    const worldPt = screenToWorld(sx, sy);
-
-    if (isDrawing && currentTool === "wall") {
-      let snapped = snapPoint(worldPt);
-      const dx = snapped.x - drawStart.x;
-      const dy = snapped.y - drawStart.y;
-      if (Math.abs(dx) > 20 && Math.abs(dy) < Math.abs(dx) * 0.1) snapped.y = drawStart.y;
-      if (Math.abs(dy) > 20 && Math.abs(dx) < Math.abs(dy) * 0.1) snapped.x = drawStart.x;
-
-      drawCurrent = snapped;
-      render();
-    } else if (draggingOpening && pointerMoved) {
-      const wall = state.walls.find(w => w.id === draggingOpening.wallId);
-      if (wall) {
-        const proj = projectPointOnSegment(worldPt.x, worldPt.y, wall.x1, wall.y1, wall.x2, wall.y2);
-        draggingOpening.t = Math.max(0.08, Math.min(0.92, proj.t));
-        render();
-      }
-    } else if (draggingNote && pointerMoved) {
-      draggingNote.x = worldPt.x;
-      draggingNote.y = worldPt.y;
-      render();
-    }
+  const listEl = document.getElementById("openingsList");
+  listEl.innerHTML = "";
+  state.openings.filter(o => o.roomId === room.id).forEach(op => {
+    const meta = OPENING_CATALOG[op.type] || { label: op.type };
+    const row = document.createElement("div");
+    row.className = "opening-item";
+    row.innerHTML = `
+      <div>
+        <strong>${meta.label}</strong> (${op.widthCm}×${op.heightCm} cm)
+      </div>
+      <div class="opening-item-actions">
+        <label title="Bei Sockelleiste abziehen">
+          <input type="checkbox" ${op.deductBaseboard ? "checked" : ""} data-toggle-op="${op.id}" />
+          Abzug
+        </label>
+        <button type="button" class="btn-danger" data-del-op="${op.id}">✕</button>
+      </div>
+    `;
+    listEl.appendChild(row);
   });
 
-  function endPointer(e) {
-    activePointers.delete(e.pointerId);
-    if (activePointers.size < 2) {
-      lastPinchDist = null;
-      lastPanCenter = null;
-    }
-
-    if (isDrawing && drawStart && drawCurrent) {
-      const len = Math.hypot(drawCurrent.x - drawStart.x, drawCurrent.y - drawStart.y);
-      if (len >= 15) {
-        pushUndo();
-        const newWall = {
-          id: "w_" + Date.now(),
-          x1: drawStart.x,
-          y1: drawStart.y,
-          x2: drawCurrent.x,
-          y2: drawCurrent.y,
-          thicknessCm: state.defaultWallThickness,
-          wallType: state.defaultWallType
-        };
-        state.walls.push(newWall);
-        updateMetrics();
-        saveAutosave();
+  listEl.querySelectorAll("[data-toggle-op]").forEach(cb => {
+    cb.addEventListener("change", (e) => {
+      const target = state.openings.find(o => o.id === e.target.dataset.toggleOp);
+      if (target) {
+        target.deductBaseboard = e.target.checked;
+        syncUI();
+        render();
       }
-    }
+    });
+  });
 
-    isDrawing = false;
-    drawStart = null;
-    drawCurrent = null;
-    draggingOpening = null;
-    draggingNote = null;
+  listEl.querySelectorAll("[data-del-op]").forEach(btn => {
+    btn.addEventListener("click", (e) => {
+      state.openings = state.openings.filter(o => o.id !== e.target.dataset.delOp);
+      syncUI();
+      render();
+    });
+  });
+}
+
+document.querySelectorAll(".tool-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tool-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    state.activeTool = btn.dataset.tool;
+  });
+});
+
+document.getElementById("roomSelect").addEventListener("change", (e) => {
+  state.selectedRoomId = e.target.value;
+  syncUI();
+  render();
+});
+
+document.getElementById("roomName").addEventListener("input", (e) => {
+  const room = getSelectedRoom();
+  if (room) {
+    room.name = e.target.value;
+    syncUI();
     render();
   }
+});
 
-  canvas.addEventListener("pointerup", endPointer);
-  canvas.addEventListener("pointercancel", endPointer);
-
-  let pendingNotePos = null;
-
-  function openNoteModal(pos) {
-    pendingNotePos = pos;
-    document.getElementById("inputNoteText").value = "";
-    document.getElementById("noteModal").classList.remove("hidden");
-    setTimeout(() => document.getElementById("inputNoteText").focus(), 50);
+document.getElementById("btnRotateLabelLeft").addEventListener("click", () => {
+  const room = getSelectedRoom();
+  if (room) {
+    room.label.rotationDeg = ((room.label.rotationDeg || 0) - 15) % 360;
+    syncUI();
+    render();
   }
+});
 
-  function openNumberModal({ mode, title, hint, currentVal, presets }) {
-    modalMode = mode;
-    document.getElementById("lengthModalTitle").textContent = title;
-    document.getElementById("lengthModalHint").textContent = hint;
-    const input = document.getElementById("inputCm");
-    input.value = Math.round(currentVal);
-
-    const presetContainer = document.getElementById("quickPresets");
-    presetContainer.innerHTML = "";
-    presets.forEach(cm => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.textContent = `${cm} cm`;
-      btn.addEventListener("click", () => {
-        input.value = cm;
-      });
-      presetContainer.appendChild(btn);
-    });
-
-    document.getElementById("lengthModal").classList.remove("hidden");
-    setTimeout(() => input.focus(), 50);
+document.getElementById("btnRotateLabelRight").addEventListener("click", () => {
+  const room = getSelectedRoom();
+  if (room) {
+    room.label.rotationDeg = ((room.label.rotationDeg || 0) + 15) % 360;
+    syncUI();
+    render();
   }
+});
 
-  function bindUI() {
-    document.querySelectorAll(".tool-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const tool = btn.dataset.tool;
-        if (tool === "pattern") {
-          document.getElementById("patternModal").classList.remove("hidden");
-          return;
-        }
-        document.querySelectorAll(".tool-btn").forEach(b => b.classList.remove("active"));
-        btn.classList.add("active");
-        currentTool = tool;
-        if (tool !== "select") clearSelection();
-      });
-    });
-
-    document.getElementById("btnWallSettings").addEventListener("click", () => {
-      openNumberModal({
-        mode: "defaultWallThickness",
-        title: "Standard-Wandstärke",
-        hint: "Wandstärke für neu gezeichnete Wände (cm):",
-        currentVal: state.defaultWallThickness,
-        presets: [10, 12, 15, 20, 25, 30, 38]
-      });
-    });
-
-    document.getElementById("btnUndo").addEventListener("click", undo);
-
-    document.getElementById("btnClear").addEventListener("click", () => {
-      if (!state.walls.length && !state.notes.length) return;
-      if (confirm("Aktuelle Zeichnung wirklich komplett leeren?")) {
-        pushUndo();
-        state.walls = [];
-        state.openings = [];
-        state.notes = [];
-        clearSelection();
-        updateMetrics();
-        render();
-        saveAutosave();
-      }
-    });
-
-    document.getElementById("projectName").addEventListener("input", (e) => {
-      state.name = e.target.value || "Unbenannt";
-      saveAutosave();
-    });
-
-    document.getElementById("btnZoomIn").addEventListener("click", () => {
-      view.scale = Math.min(3.5, view.scale * 1.2);
-      render();
-    });
-    document.getElementById("btnZoomOut").addEventListener("click", () => {
-      view.scale = Math.max(0.25, view.scale / 1.2);
-      render();
-    });
-    document.getElementById("btnResetView").addEventListener("click", () => {
-      centerView();
-      render();
-    });
-    document.getElementById("btnSnap").addEventListener("click", (e) => {
-      snapEnabled = !snapEnabled;
-      e.currentTarget.classList.toggle("toggle-active", snapEnabled);
-    });
-    document.getElementById("btnToggleDims").addEventListener("click", (e) => {
-      showAllDimensions = !showAllDimensions;
-      e.currentTarget.classList.toggle("toggle-active", showAllDimensions);
-      render();
-    });
-
-    document.getElementById("btnTypeMenu").addEventListener("click", openTypeModalForSelection);
-    document.getElementById("btnCloseTypeModal").addEventListener("click", () => {
-      document.getElementById("typeModal").classList.add("hidden");
-    });
-
-    document.getElementById("btnDeleteSelected").addEventListener("click", () => {
-      if (!selectedItem) return;
-      pushUndo();
-      if (selectedItem.kind === "wall") {
-        state.walls = state.walls.filter(w => w.id !== selectedItem.id);
-        state.openings = state.openings.filter(o => o.wallId !== selectedItem.id);
-      } else if (selectedItem.kind === "opening") {
-        state.openings = state.openings.filter(o => o.id !== selectedItem.id);
-      } else if (selectedItem.kind === "note") {
-        state.notes = state.notes.filter(n => n.id !== selectedItem.id);
-      }
-      clearSelection();
-      updateMetrics();
-      render();
-      saveAutosave();
-    });
-
-    document.getElementById("btnFlipElement").addEventListener("click", () => {
-      if (!selectedItem || selectedItem.kind !== "opening") return;
-      const op = state.openings.find(o => o.id === selectedItem.id);
-      if (op) {
-        pushUndo();
-        op.flip = (op.flip + 1) % 4;
-        selectElement(selectedItem);
-        render();
-        saveAutosave();
-      }
-    });
-
-    document.getElementById("btnEditLength").addEventListener("click", () => {
-      if (!selectedItem) return;
-      if (selectedItem.kind === "wall") {
-        const w = state.walls.find(x => x.id === selectedItem.id);
-        openNumberModal({
-          mode: "wallLength",
-          title: "Wandlänge exakt festlegen",
-          hint: "Wandlänge in Zentimetern (cm):",
-          currentVal: wallLengthCm(w),
-          presets: [100, 200, 300, 400, 500, 600]
-        });
-      } else if (selectedItem.kind === "opening") {
-        const op = state.openings.find(x => x.id === selectedItem.id);
-        openNumberModal({
-          mode: "openingWidth",
-          title: op.type === "door" ? "Türbreite festlegen" : "Fensterbreite festlegen",
-          hint: "Öffnungsbreite in Zentimetern (cm):",
-          currentVal: op.widthCm,
-          presets: [70, 80, 90, 100, 120, 160, 220]
-        });
-      }
-    });
-
-    document.getElementById("btnEditThickness").addEventListener("click", () => {
-      if (!selectedItem || selectedItem.kind !== "wall") return;
-      const w = state.walls.find(x => x.id === selectedItem.id);
-      openNumberModal({
-        mode: "wallThickness",
-        title: "Wandstärke dieser Wand",
-        hint: "Wandstärke in Zentimetern (cm):",
-        currentVal: getWallThickness(w),
-        presets: [10, 12, 15, 20, 25, 30, 38]
-      });
-    });
-
-    document.getElementById("btnCancelLength").addEventListener("click", () => {
-      document.getElementById("lengthModal").classList.add("hidden");
-    });
-
-    document.getElementById("btnSaveLength").addEventListener("click", () => {
-      const val = parseFloat(document.getElementById("inputCm").value);
-      if (!val || val < 5) return;
-
-      pushUndo();
-      if (modalMode === "defaultWallThickness") {
-        state.defaultWallThickness = val;
-        updateHeaderInfo();
-      } else if (modalMode === "wallThickness" && selectedItem && selectedItem.kind === "wall") {
-        const w = state.walls.find(x => x.id === selectedItem.id);
-        if (w) w.thicknessCm = val;
-        selectElement(selectedItem);
-      } else if (modalMode === "wallLength" && selectedItem && selectedItem.kind === "wall") {
-        const w = state.walls.find(x => x.id === selectedItem.id);
-        const curLen = wallLengthCm(w);
-        if (w && curLen > 0) {
-          const ratio = val / curLen;
-          w.x2 = Math.round(w.x1 + (w.x2 - w.x1) * ratio);
-          w.y2 = Math.round(w.y1 + (w.y2 - w.y1) * ratio);
-        }
-        selectElement(selectedItem);
-        updateMetrics();
-      } else if (modalMode === "openingWidth" && selectedItem && selectedItem.kind === "opening") {
-        const op = state.openings.find(x => x.id === selectedItem.id);
-        if (op) op.widthCm = val;
-        selectElement(selectedItem);
-        updateMetrics();
-      }
-
-      document.getElementById("lengthModal").classList.add("hidden");
-      render();
-      saveAutosave();
-    });
-
-    document.querySelectorAll(".pattern-opt").forEach(btn => {
-      btn.addEventListener("click", () => {
-        pushUndo();
-        state.pattern = btn.dataset.pattern;
-        document.getElementById("patternModal").classList.add("hidden");
-        render();
-        saveAutosave();
-      });
-    });
-
-    document.getElementById("btnClosePattern").addEventListener("click", () => {
-      document.getElementById("patternModal").classList.add("hidden");
-    });
-
-    document.getElementById("btnCancelNote").addEventListener("click", () => {
-      document.getElementById("noteModal").classList.add("hidden");
-    });
-
-    document.getElementById("btnSaveNote").addEventListener("click", () => {
-      const text = document.getElementById("inputNoteText").value.trim();
-      if (text && pendingNotePos) {
-        pushUndo();
-        state.notes.push({
-          id: "n_" + Date.now(),
-          x: pendingNotePos.x,
-          y: pendingNotePos.y,
-          text
-        });
-        render();
-        saveAutosave();
-      }
-      document.getElementById("noteModal").classList.add("hidden");
-    });
-
-    document.getElementById("btnProjects").addEventListener("click", () => {
-      document.getElementById("saveProjectNameInput").value = state.name || "Baustelle / Raum 1";
-      refreshSavedList();
-      document.getElementById("projectsModal").classList.remove("hidden");
-    });
-
-    document.getElementById("btnCloseProjects").addEventListener("click", () => {
-      document.getElementById("projectsModal").classList.add("hidden");
-    });
-
-    document.getElementById("btnSaveLocal").addEventListener("click", () => {
-      const customName = document.getElementById("saveProjectNameInput").value.trim() || state.name || "Projekt";
-      state.name = customName;
-      document.getElementById("projectName").value = customName;
-
-      const list = getSavedProjects();
-      const idx = list.findIndex(p => p.id === state.id);
-      const rooms = findAllClosedRooms();
-      const totalArea = rooms.reduce((s, r) => s + r.areaM2, 0).toFixed(2).replace(".", ",");
-
-      const copy = JSON.parse(JSON.stringify(state));
-      copy.version = APP_VERSION;
-      copy.updatedAt = new Date().toLocaleString("de-AT", { dateStyle: "short", timeStyle: "short" });
-      copy.summaryArea = `${totalArea} m²`;
-      copy.summaryRooms = rooms.length;
-
-      if (idx >= 0) list[idx] = copy;
-      else list.unshift(copy);
-
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-      saveAutosave();
-      refreshSavedList();
-      alert(`Projekt „${customName}“ (${APP_VERSION}) gespeichert!`);
-    });
-
-    document.getElementById("btnNewProject").addEventListener("click", () => {
-      state = {
-        id: "proj_" + Date.now(),
-        version: APP_VERSION,
-        name: "Neues Projekt",
-        defaultWallThickness: state.defaultWallThickness || 25,
-        defaultWallType: "wall",
-        defaultDoorType: "door-in",
-        defaultWindowType: "win-standard",
-        walls: [],
-        openings: [],
-        notes: [],
-        pattern: "none"
-      };
-      document.getElementById("projectName").value = state.name;
-      document.getElementById("saveProjectNameInput").value = state.name;
-      undoStack = [];
-      clearSelection();
-      updateMetrics();
-      centerView();
-      render();
-      saveAutosave();
-      document.getElementById("projectsModal").classList.add("hidden");
-    });
-
-    document.getElementById("btnExportPNG").addEventListener("click", () => {
-      clearSelection();
-      const link = document.createElement("a");
-      link.download = `${state.name.replace(/[^a-z0-9äöüß_-]/gi, "_")}_${APP_VERSION}.png`;
-      link.href = canvas.toDataURL("image/png");
-      link.click();
-    });
-
-    document.getElementById("btnPrintPDF").addEventListener("click", () => {
-      document.getElementById("projectsModal").classList.add("hidden");
-      clearSelection();
-      setTimeout(() => window.print(), 150);
-    });
-
-    document.getElementById("btnExportJSON").addEventListener("click", () => {
-      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${state.name.replace(/[^a-z0-9äöüß_-]/gi, "_")}_${APP_VERSION}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-    });
-
-    document.getElementById("inputImportJSON").addEventListener("change", (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        try {
-          const data = JSON.parse(ev.target.result);
-          if (Array.isArray(data.walls)) {
-            state = Object.assign({
-              id: "proj_" + Date.now(),
-              version: APP_VERSION,
-              name: "Importiertes Projekt",
-              defaultWallThickness: 25,
-              walls: [],
-              openings: [],
-              notes: [],
-              pattern: "none"
-            }, data);
-            document.getElementById("projectName").value = state.name;
-            updateHeaderInfo();
-            undoStack = [];
-            clearSelection();
-            updateMetrics();
-            centerView();
-            render();
-            saveAutosave();
-            document.getElementById("projectsModal").classList.add("hidden");
-          }
-        } catch {
-          alert("Ungültige JSON-Datei.");
-        }
-      };
-      reader.readAsText(file);
-    });
+document.getElementById("btnResetLabel").addEventListener("click", () => {
+  const room = getSelectedRoom();
+  if (room) {
+    room.label = { offsetX: 0, offsetY: 0, rotationDeg: 0 };
+    syncUI();
+    render();
   }
+});
 
-  function getSavedProjects() {
-    try {
-      const cur = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-      if (cur.length > 0) return cur;
-      return JSON.parse(localStorage.getItem("aufmass_planer_projects_v4") || "[]");
-    } catch {
-      return [];
-    }
+["matCategory", "matModel", "matLength", "matWidth", "matThickness", "matWaste", "matPattern"].forEach(id => {
+  document.getElementById(id).addEventListener("input", () => {
+    const room = getSelectedRoom();
+    if (!room) return;
+    room.material.category = document.getElementById("matCategory").value;
+    room.material.model = document.getElementById("matModel").value;
+    room.material.lengthMm = Number(document.getElementById("matLength").value) || 0;
+    room.material.widthMm = Number(document.getElementById("matWidth").value) || 0;
+    room.material.thicknessMm = Number(document.getElementById("matThickness").value) || 0;
+    room.material.wastePercent = Number(document.getElementById("matWaste").value) || 0;
+    room.material.layingPattern = document.getElementById("matPattern").value;
+    syncUI();
+  });
+});
+
+document.getElementById("matManufacturerSelect").addEventListener("change", (e) => {
+  const room = getSelectedRoom();
+  if (!room) return;
+  if (e.target.value === "custom") {
+    document.getElementById("customManufacturerWrap").classList.remove("hidden");
+    room.material.manufacturer = document.getElementById("matManufacturerCustom").value || "Sonstiger";
+  } else {
+    document.getElementById("customManufacturerWrap").classList.add("hidden");
+    room.material.manufacturer = e.target.value;
   }
+  syncUI();
+});
 
-  function refreshSavedList() {
-    const container = document.getElementById("savedProjectsList");
-    const list = getSavedProjects();
-    if (!list.length) {
-      container.innerHTML = `<div class="modal-hint">Noch keine gespeicherten Projekte vorhanden.</div>`;
-      return;
-    }
-    container.innerHTML = "";
-    list.forEach(proj => {
-      const div = document.createElement("div");
-      div.className = "saved-item";
-      const metaParts = [`${proj.walls.length} Wände`];
-      if (proj.summaryArea) metaParts.push(proj.summaryArea);
-      if (proj.updatedAt) metaParts.push(proj.updatedAt);
-
-      div.innerHTML = `
-        <div class="saved-item-info">
-          <span class="saved-item-title">${proj.name}</span>
-          <span class="saved-item-meta">${metaParts.join(" · ")}</span>
-        </div>
-        <div class="saved-item-actions">
-          <button class="load-btn">Laden</button>
-          <button class="del">✕</button>
-        </div>
-      `;
-      div.querySelector(".load-btn").addEventListener("click", () => {
-        state = JSON.parse(JSON.stringify(proj));
-        state.version = APP_VERSION;
-        if (!state.defaultWallThickness) state.defaultWallThickness = 25;
-        document.getElementById("projectName").value = state.name;
-        updateHeaderInfo();
-        undoStack = [];
-        clearSelection();
-        updateMetrics();
-        centerView();
-        render();
-        saveAutosave();
-        document.getElementById("projectsModal").classList.add("hidden");
-      });
-      div.querySelector(".del").addEventListener("click", () => {
-        const filtered = getSavedProjects().filter(p => p.id !== proj.id);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(filtered));
-        refreshSavedList();
-      });
-      container.appendChild(div);
-    });
+document.getElementById("matManufacturerCustom").addEventListener("input", (e) => {
+  const room = getSelectedRoom();
+  if (room) {
+    room.material.customManufacturer = e.target.value;
+    room.material.manufacturer = e.target.value;
   }
+});
 
-  init();
-})();
+document.getElementById("openingType").addEventListener("change", (e) => {
+  const meta = OPENING_CATALOG[e.target.value];
+  if (meta) {
+    document.getElementById("openingDeductBaseboard").checked = meta.defaultDeduct;
+  }
+});
+
+document.getElementById("btnUndo").addEventListener("click", () => {
+  if (state.walls.length > 0) {
+    state.walls.pop();
+    render();
+  }
+});
+
+document.getElementById("btnClear").addEventListener("click", () => {
+  state.walls = [];
+  state.rooms = [];
+  state.openings = [];
+  state.selectedRoomId = null;
+  syncUI();
+  render();
+});
+
+document.getElementById("btnExportJson").addEventListener("click", () => {
+  const exportPayload = {
+    app: "Aufmass_Grundriss_Planer",
+    version: state.version,
+    exportedAt: new Date().toISOString(),
+    rooms: state.rooms.map(r => ({
+      ...r,
+      calculated: calcRoomBaseboard(r)
+    })),
+    openings: state.openings,
+    walls: state.walls
+  };
+  const blob = new Blob([JSON.stringify(exportPayload, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `Aufmass_Grundriss_Planer-${state.version}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
+resizeCanvas();
+syncUI();
+render();
