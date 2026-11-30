@@ -1,15 +1,15 @@
 /**
  * Aufmaß & Grundriss Planer
- * Version: v005-Gemini
+ * Version: v010-Gemini
  * Erstellt mit Gemini
  */
 (() => {
-  const APP_VERSION = "v005-Gemini";
+  const APP_VERSION = "v010-Gemini";
   const SNAP_STEP = 10; // 10 cm Rasterfang
   const GRID_MAJOR = 100; // 100 cm = 1 m
   const GRID_MINOR = 50;  // 50 cm = 0,5 m
-  const STORAGE_KEY = "aufmass_planer_projects_v005";
-  const AUTOSAVE_KEY = "aufmass_planer_autosave_v005";
+  const STORAGE_KEY = "aufmass_planer_projects_v010";
+  const AUTOSAVE_KEY = "aufmass_planer_autosave_v010";
 
   const WALL_TYPES = [
     { id: "wall", label: "Massivwand / Außenwand", thickCm: 25, dash: false, isPartition: false },
@@ -17,18 +17,21 @@
   ];
 
   const DOOR_TYPES = [
-    { id: "door-in", label: "Innentür", defaultWidth: 90, kind: "single", isExterior: false },
-    { id: "door-out", label: "Außentür / Haustür", defaultWidth: 100, kind: "single", isExterior: true },
-    { id: "door-double", label: "Doppeltür (2-flügelig)", defaultWidth: 160, kind: "double", isExterior: false },
-    { id: "door-sliding", label: "Schiebetür", defaultWidth: 100, kind: "sliding", isExterior: false },
-    { id: "door-balcony", label: "Balkontür", defaultWidth: 90, kind: "balcony", isExterior: true }
+    { id: "door-in", label: "Innentür (1-flügelig)", defaultWidth: 90, kind: "single", isExterior: false, defaultDeduct: true },
+    { id: "door-out", label: "Außentür / Haustür", defaultWidth: 100, kind: "single", isExterior: true, defaultDeduct: true },
+    { id: "door-double", label: "Doppeltür (2-flügelig)", defaultWidth: 160, kind: "double", isExterior: false, defaultDeduct: true },
+    { id: "door-sliding", label: "Schiebetür", defaultWidth: 100, kind: "sliding", isExterior: false, defaultDeduct: true },
+    { id: "door-passage", label: "Türdurchgang / offene Zarge", defaultWidth: 90, kind: "passage", isExterior: false, defaultDeduct: true },
+    { id: "door-balcony", label: "Terrassen- / Balkontür", defaultWidth: 90, kind: "balcony", isExterior: true, defaultDeduct: false }
   ];
 
   const WINDOW_TYPES = [
-    { id: "win-standard", label: "Standardfenster", defaultWidth: 120, kind: "standard" },
-    { id: "win-double", label: "Doppelfenster / 2-flügelig", defaultWidth: 160, kind: "double" },
-    { id: "win-balcony", label: "Balkontür / Fenstertür", defaultWidth: 90, kind: "balcony" },
-    { id: "win-wide", label: "Breites Fenster / Terrassenfront", defaultWidth: 220, kind: "wide" }
+    { id: "win-standard", label: "Standardfenster", defaultWidth: 120, kind: "standard", defaultDeduct: false },
+    { id: "win-double", label: "Doppelfenster / 2-flügelig", defaultWidth: 160, kind: "double", defaultDeduct: false },
+    { id: "win-floor", label: "Bodentiefes Fenster / Festverglasung", defaultWidth: 140, kind: "floor", defaultDeduct: false },
+    { id: "win-sill", label: "Fensterbank / Brüstung", defaultWidth: 120, kind: "sill", defaultDeduct: false },
+    { id: "win-balcony", label: "Balkontür / Fenstertür", defaultWidth: 90, kind: "balcony", defaultDeduct: false },
+    { id: "win-wide", label: "Breites Fenster / Terrassenfront", defaultWidth: 220, kind: "wide", defaultDeduct: false }
   ];
 
   const canvas = document.getElementById("planCanvas");
@@ -45,7 +48,9 @@
     defaultWindowType: "win-standard",
     walls: [],
     openings: [],
+    bvh: { code: "BVH-2026-01", client: "Trendfloor Baustelle" },
     notes: [],
+    roomMeta: {},
     pattern: "none"
   };
 
@@ -66,6 +71,7 @@
   let selectedItem = null;
   let draggingOpening = null;
   let draggingNote = null;
+  let draggingRoomLabel = null;
   let pointerDownPos = null;
   let pointerMoved = false;
   let modalMode = null;
@@ -74,11 +80,99 @@
   let lastPinchDist = null;
   let lastPanCenter = null;
 
+
+  let activeFloorId = "eg";
+  let floorViews = {
+    eg: { offsetX: null, offsetY: null, scale: 0.85 },
+    og1: { offsetX: null, offsetY: null, scale: 0.85 }
+  };
+
+  function makeEmptyFloorData(label) {
+    return {
+      label,
+      walls: [],
+      openings: [],
+      notes: [],
+      roomMeta: {},
+      pattern: "none"
+    };
+  }
+
+  function ensureFloorsInState() {
+    if (!state.floors || typeof state.floors !== "object") {
+      state.floors = {
+        eg: {
+          label: "Erdgeschoss (EG)",
+          walls: Array.isArray(state.walls) ? state.walls : [],
+          openings: Array.isArray(state.openings) ? state.openings : [],
+          notes: Array.isArray(state.notes) ? state.notes : [],
+          roomMeta: state.roomMeta && typeof state.roomMeta === "object" ? state.roomMeta : {},
+          pattern: state.pattern || "none"
+        },
+        og1: makeEmptyFloorData("1. Stock (1. OG)")
+      };
+    } else {
+      if (!state.floors.eg) state.floors.eg = makeEmptyFloorData("Erdgeschoss (EG)");
+      if (!state.floors.og1) state.floors.og1 = makeEmptyFloorData("1. Stock (1. OG)");
+    }
+    if (!state.floors[activeFloorId]) activeFloorId = "eg";
+    syncActiveFloorToState();
+  }
+
+  function syncActiveFloorToState() {
+    const fl = state.floors[activeFloorId];
+    state.walls = fl.walls;
+    state.openings = fl.openings;
+    state.notes = fl.notes;
+    state.roomMeta = fl.roomMeta;
+    state.pattern = fl.pattern;
+  }
+
+  function syncStateToActiveFloor() {
+    ensureFloorsInState();
+    const fl = state.floors[activeFloorId];
+    fl.walls = state.walls;
+    fl.openings = state.openings;
+    fl.notes = state.notes;
+    fl.roomMeta = state.roomMeta;
+    fl.pattern = state.pattern;
+  }
+
+  function updateFloorTabsUI() {
+    document.querySelectorAll(".floor-tab").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.floor === activeFloorId);
+    });
+  }
+
+  function switchFloor(targetFloorId) {
+    if (!targetFloorId || targetFloorId === activeFloorId) return;
+    syncStateToActiveFloor();
+    floorViews[activeFloorId] = { offsetX: view.offsetX, offsetY: view.offsetY, scale: view.scale };
+    activeFloorId = targetFloorId;
+    ensureFloorsInState();
+    clearSelection();
+    undoStack = [];
+    const savedView = floorViews[activeFloorId];
+    if (savedView && savedView.offsetX !== null && savedView.offsetY !== null) {
+      view.offsetX = savedView.offsetX;
+      view.offsetY = savedView.offsetY;
+      view.scale = savedView.scale || 0.85;
+    } else {
+      centerView();
+    }
+    updateFloorTabsUI();
+    updateMetrics();
+    render();
+    saveAutosave();
+  }
+
   function init() {
     loadAutosaveIfExists();
+    ensureFloorsInState();
     resizeCanvas();
     centerView();
     bindUI();
+    updateFloorTabsUI();
     updateHeaderInfo();
     render();
     updateMetrics();
@@ -86,7 +180,7 @@
 
   function loadAutosaveIfExists() {
     try {
-      const raw = localStorage.getItem(AUTOSAVE_KEY) || localStorage.getItem("aufmass_planer_autosave_v4");
+      const raw = localStorage.getItem(AUTOSAVE_KEY) || localStorage.getItem("aufmass_planer_autosave_v009") || localStorage.getItem("aufmass_planer_autosave_v008") || localStorage.getItem("aufmass_planer_autosave_v007") || localStorage.getItem("aufmass_planer_autosave_v005") || localStorage.getItem("aufmass_planer_autosave_v4");
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.walls) && parsed.walls.length > 0) {
@@ -99,6 +193,7 @@
 
   function saveAutosave() {
     try {
+      syncStateToActiveFloor();
       state.version = APP_VERSION;
       localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(state));
     } catch {}
@@ -143,6 +238,19 @@
         return { x: w.x2, y: w.y2 };
       }
     }
+    if (showFloorUnderlay) {
+      const otherFloor = getOtherFloorData();
+      if (otherFloor && Array.isArray(otherFloor.walls)) {
+        for (const w of otherFloor.walls) {
+          if (Math.hypot(pt.x - w.x1, pt.y - w.y1) < endpointSnapRadius) {
+            return { x: w.x1, y: w.y1 };
+          }
+          if (Math.hypot(pt.x - w.x2, pt.y - w.y2) < endpointSnapRadius) {
+            return { x: w.x2, y: w.y2 };
+          }
+        }
+      }
+    }
     if (!snapEnabled) return { x: Math.round(pt.x), y: Math.round(pt.y) };
     return {
       x: Math.round(pt.x / SNAP_STEP) * SNAP_STEP,
@@ -151,10 +259,15 @@
   }
 
   function pushUndo() {
+    syncStateToActiveFloor();
     undoStack.push(JSON.stringify({
+      activeFloorId,
+      floors: state.floors,
       walls: state.walls,
       openings: state.openings,
+      bvh: state.bvh || { code: "", client: "" },
       notes: state.notes,
+      roomMeta: state.roomMeta || {},
       pattern: state.pattern,
       defaultWallThickness: state.defaultWallThickness,
       defaultWallType: state.defaultWallType,
@@ -168,9 +281,17 @@
   function undo() {
     if (!undoStack.length) return;
     const prev = JSON.parse(undoStack.pop());
+    if (prev.floors) {
+      state.floors = prev.floors;
+      if (prev.activeFloorId && state.floors[prev.activeFloorId]) activeFloorId = prev.activeFloorId;
+      syncActiveFloorToState();
+      updateFloorTabsUI();
+    }
     state.walls = prev.walls;
     state.openings = prev.openings;
+    state.bvh = prev.bvh || state.bvh || { code: "", client: "" };
     state.notes = prev.notes;
+    state.roomMeta = prev.roomMeta || {};
     state.pattern = prev.pattern;
     state.defaultWallThickness = prev.defaultWallThickness || 25;
     state.defaultWallType = prev.defaultWallType || "wall";
@@ -234,7 +355,7 @@
     };
   }
 
-  // --- Saubere Raumerkennung (v005-Gemini): Teilt T-Kreuzungen & findet nur einzelne Raumzellen ---
+  // --- Saubere Raumerkennung (v010-Gemini): Teilt T-Kreuzungen & findet nur einzelne Raumzellen ---
   function buildPlanarSegments() {
     const eps = 3;
     const splitPointsByWall = state.walls.map(w => [
@@ -427,7 +548,74 @@
     return inside;
   }
 
+
+  function isOpeningDeducted(op) {
+    if (typeof op.deductBaseboard === "boolean") return op.deductBaseboard;
+    const meta = getOpeningMeta(op);
+    if (typeof meta.defaultDeduct === "boolean") return meta.defaultDeduct;
+    return op.type === "door" && op.subType !== "door-balcony";
+  }
+
+  function getRoomKey(room) {
+    return room.poly.map(p => p.k).sort().join("|");
+  }
+
+  function ensureRoomMeta(room) {
+    if (!state.roomMeta) state.roomMeta = {};
+    const rk = getRoomKey(room);
+    if (!state.roomMeta[rk]) {
+      state.roomMeta[rk] = {
+        name: `Raum ${room.index}`,
+        offsetX: 0,
+        offsetY: 0,
+        rotationDeg: 0,
+        material: {
+          category: "none",
+          manufacturer: "Tarkett",
+          customManufacturer: "",
+          model: "",
+          lengthMm: "",
+          widthMm: "",
+          thicknessMm: "",
+          wastePercent: 10,
+          layingPattern: "englisch_parallel"
+        },
+        future: {
+          layers: [],
+          furniture: []
+        }
+      };
+    }
+    return state.roomMeta[rk];
+  }
+
+  function getRoomSkirtingCm(room) {
+    let deductCm = 0;
+    const eps = 8;
+    for (const op of state.openings) {
+      if (!isOpeningDeducted(op)) continue;
+      const wall = state.walls.find(w => w.id === op.wallId);
+      if (!wall) continue;
+      const ox = wall.x1 + (wall.x2 - wall.x1) * op.t;
+      const oy = wall.y1 + (wall.y2 - wall.y1) * op.t;
+      let onRoomEdge = false;
+      for (let i = 0; i < room.poly.length; i++) {
+        const p1 = room.poly[i];
+        const p2 = room.poly[(i + 1) % room.poly.length];
+        const proj = projectPointOnSegment(ox, oy, p1.x, p1.y, p2.x, p2.y);
+        if (proj.dist <= eps) {
+          onRoomEdge = true;
+          break;
+        }
+      }
+      if (onRoomEdge) deductCm += op.widthCm;
+    }
+    return Math.max(0, room.perimCm - deductCm);
+  }
+
   function updateMetrics() {
+    drawFloorUnderlay();
+
     const rooms = findAllClosedRooms();
     document.getElementById("roomCountInfo").textContent =
       rooms.length === 1 ? "1 Raum" : `${rooms.length} Räume`;
@@ -439,7 +627,7 @@
 
     let doorDeductionCm = 0;
     for (const op of state.openings) {
-      if (op.type === "door" && op.subType !== "door-balcony") {
+      if (isOpeningDeducted(op)) {
         doorDeductionCm += op.widthCm;
       }
     }
@@ -450,6 +638,62 @@
     document.getElementById("valArea").textContent = totalAreaM2.toFixed(2).replace(".", ",") + " m²";
     document.getElementById("valPerimeter").textContent = formatMeters(totalPerimeterCm) + " lfm";
     document.getElementById("valSkirting").textContent = formatMeters(skirtingCm) + " lfm";
+  }
+
+
+  let showFloorUnderlay = true;
+
+  function getOtherFloorData() {
+    ensureFloorsInState();
+    const otherId = activeFloorId === "eg" ? "og1" : "eg";
+    return state.floors[otherId] || null;
+  }
+
+  function drawFloorUnderlay() {
+    if (!showFloorUnderlay) return;
+    const otherFloor = getOtherFloorData();
+    if (!otherFloor || !Array.isArray(otherFloor.walls) || !otherFloor.walls.length) return;
+
+    const otherLabel = activeFloorId === "eg" ? "1. OG" : "EG";
+
+    for (const w of otherFloor.walls) {
+      const len = Math.hypot(w.x2 - w.x1, w.y2 - w.y1);
+      if (len < 1) continue;
+      const thick = w.thicknessCm || state.defaultWallThickness || 25;
+      const halfT = thick / 2;
+      const angle = Math.atan2(w.y2 - w.y1, w.x2 - w.x1);
+
+      ctx.save();
+      ctx.translate(w.x1, w.y1);
+      ctx.rotate(angle);
+
+      // Hellgraue Unterlage der anderen Etage (nicht anklickbar, rein zur Orientierung)
+      ctx.fillStyle = "rgba(203, 213, 225, 0.35)";
+      ctx.fillRect(0, -halfT, len, thick);
+
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = Math.max(1.1, 1.4 / view.scale);
+      ctx.setLineDash([5 / view.scale, 4 / view.scale]);
+      ctx.beginPath();
+      ctx.moveTo(0, -halfT);
+      ctx.lineTo(len, -halfT);
+      ctx.moveTo(0, halfT);
+      ctx.lineTo(len, halfT);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    // Dezenter Hinweis-Badge an der ersten Unterlagen-Wand
+    const w0 = otherFloor.walls[0];
+    const mx = (w0.x1 + w0.x2) / 2;
+    const my = (w0.y1 + w0.y2) / 2;
+    ctx.save();
+    ctx.font = `700 ${Math.max(9.5, 10.5 / view.scale)}px sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    drawCleanHaloText(`${otherLabel} Unterlage`, mx, my, "#64748b", 3 / view.scale);
+    ctx.restore();
   }
 
   function render() {
@@ -464,6 +708,8 @@
     ctx.save();
     ctx.translate(view.offsetX, view.offsetY);
     ctx.scale(view.scale, view.scale);
+
+    drawFloorUnderlay();
 
     const rooms = findAllClosedRooms();
     const combinedPoly = rooms.length > 0 ? rooms[0].poly : null;
@@ -605,21 +851,51 @@
       }
     }
 
+    const rMeta = ensureRoomMeta(room);
+    const displayName = (rMeta.name && rMeta.name.trim()) ? rMeta.name.trim() : name;
+    const netSkirtCm = getRoomSkirtingCm(room);
+    const lx = cx + (rMeta.offsetX || 0);
+    const ly = cy + (rMeta.offsetY || 0);
+    const rotRad = ((rMeta.rotationDeg || 0) * Math.PI) / 180;
+
     const titleSize = Math.max(10.5, 11.5 / view.scale);
     const valSize = Math.max(11.5, 13 / view.scale);
     const subSize = Math.max(9.5, 10.5 / view.scale);
 
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.rotate(rotRad);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
 
     ctx.font = `700 ${titleSize}px sans-serif`;
-    drawCleanHaloText(name, cx, cy - 14 / view.scale, "#475569", 3.5 / view.scale);
+    drawCleanHaloText(displayName, 0, -15 / view.scale, "#475569", 3.5 / view.scale);
 
     ctx.font = `800 ${valSize}px sans-serif`;
-    drawCleanHaloText(`${areaM2.toFixed(2).replace(".", ",")} m²`, cx, cy, "#0f172a", 3.8 / view.scale);
+    drawCleanHaloText(`${areaM2.toFixed(2).replace(".", ",")} m²`, 0, 0, "#0f172a", 3.8 / view.scale);
 
     ctx.font = `600 ${subSize}px sans-serif`;
-    drawCleanHaloText(`${formatMeters(perimCm)} m`, cx, cy + 14 / view.scale, "#334155", 3.5 / view.scale);
+    drawCleanHaloText(`Sockel: ${formatMeters(netSkirtCm)} m¹`, 0, 14 / view.scale, "#c2410c", 3.5 / view.scale);
+
+    if (rMeta.material && rMeta.material.category && rMeta.material.category !== "none") {
+      const catNames = {
+        parkett: "Parkett",
+        vinylboden: "Vinyl",
+        teppich: "Teppich",
+        linoleum: "Linoleum",
+        v100_spanplatte: "V100-Platte",
+        sonstiges: "Belag"
+      };
+      const manu = rMeta.material.manufacturer === "custom"
+        ? (rMeta.material.customManufacturer || "")
+        : (rMeta.material.manufacturer || "");
+      const matTag = [catNames[rMeta.material.category] || "", manu, rMeta.material.model || ""].filter(Boolean).join(" · ");
+      if (matTag) {
+        ctx.font = `600 ${Math.max(8.5, 9.5 / view.scale)}px sans-serif`;
+        drawCleanHaloText(matTag, 0, 27 / view.scale, "#0369a1", 3.2 / view.scale);
+      }
+    }
+    ctx.restore();
 
     ctx.restore();
   }
@@ -1072,15 +1348,22 @@
       btnEditLen.style.display = "inline-block";
       btnEditThick.style.display = "inline-block";
       btnFlip.style.display = "none";
+      const btnD1 = document.getElementById("btnToggleDeduct"); if (btnD1) btnD1.style.display = "none";
     } else if (item.kind === "opening") {
       const op = state.openings.find(x => x.id === item.id);
       const meta = getOpeningMeta(op);
+      const deducted = isOpeningDeducted(op);
+      const btnDeduct = document.getElementById("btnToggleDeduct");
       if (op.type === "door") {
-        label.textContent = `${meta.label} ${Math.round(op.widthCm)} cm (${getDoorSwingLabel(op.flip)})`;
+        label.textContent = `${meta.label} ${Math.round(op.widthCm)} cm · ${deducted ? "Sockel -Abzug" : "kein Abzug"}`;
         btnFlip.style.display = "inline-block";
       } else {
-        label.textContent = `${meta.label}: ${Math.round(op.widthCm)} cm`;
+        label.textContent = `${meta.label} ${Math.round(op.widthCm)} cm · ${deducted ? "Sockel -Abzug" : "kein Abzug"}`;
         btnFlip.style.display = "none";
+      }
+      if (btnDeduct) {
+        btnDeduct.style.display = "inline-block";
+        btnDeduct.textContent = deducted ? "✅ Sockel-Abzug" : "⬜ Sockel-Abzug";
       }
       btnTypeMenu.style.display = "inline-block";
       btnEditLen.textContent = "📏 Breite";
@@ -1092,6 +1375,7 @@
       btnEditLen.style.display = "none";
       btnEditThick.style.display = "none";
       btnFlip.style.display = "none";
+      const btnD2 = document.getElementById("btnToggleDeduct"); if (btnD2) btnD2.style.display = "none";
     }
     render();
   }
@@ -1143,6 +1427,7 @@
           pushUndo();
           op.subType = item.id;
           op.widthCm = item.defaultWidth;
+          op.deductBaseboard = !!item.defaultDeduct;
           document.getElementById("typeModal").classList.add("hidden");
           selectElement(selectedItem);
           updateMetrics();
@@ -1207,6 +1492,7 @@
           wallId: hit.wall.id,
           t: Math.max(0.1, Math.min(0.9, hit.t)),
           widthCm: subMeta.defaultWidth,
+          deductBaseboard: !!subMeta.defaultDeduct,
           flip: 0
         };
         state.openings.push(newOp);
@@ -1218,6 +1504,16 @@
     } else if (currentTool === "note") {
       openNoteModal(worldPt);
     } else if (currentTool === "select") {
+      const roomsForDrag = findAllClosedRooms();
+      for (const rm of roomsForDrag) {
+        const rMeta = ensureRoomMeta(rm);
+        const lx = rm.cx + (rMeta.offsetX || 0);
+        const ly = rm.cy + (rMeta.offsetY || 0);
+        if (Math.hypot(worldPt.x - lx, worldPt.y - ly) < 34 / view.scale) {
+          draggingRoomLabel = { rMeta, startX: worldPt.x, startY: worldPt.y, origOX: rMeta.offsetX || 0, origOY: rMeta.offsetY || 0 };
+          return;
+        }
+      }
       const hit = findElementAt(worldPt.x, worldPt.y);
       if (hit && hit.kind === "opening" && selectedItem && selectedItem.kind === "opening" && selectedItem.id === hit.id) {
         const op = state.openings.find(o => o.id === hit.id);
@@ -1290,6 +1586,10 @@
       draggingNote.x = worldPt.x;
       draggingNote.y = worldPt.y;
       render();
+    } else if (draggingRoomLabel && pointerMoved) {
+      draggingRoomLabel.rMeta.offsetX = draggingRoomLabel.origOX + (worldPt.x - draggingRoomLabel.startX);
+      draggingRoomLabel.rMeta.offsetY = draggingRoomLabel.origOY + (worldPt.y - draggingRoomLabel.startY);
+      render();
     }
   });
 
@@ -1323,7 +1623,9 @@
     drawStart = null;
     drawCurrent = null;
     draggingOpening = null;
+    if (draggingRoomLabel && pointerMoved) saveAutosave();
     draggingNote = null;
+    draggingRoomLabel = null;
     render();
   }
 
@@ -1377,6 +1679,217 @@
       });
     });
 
+
+    // BVH Modal (v010-Gemini)
+    document.getElementById("btnBvhSettings").addEventListener("click", () => {
+      if (!state.bvh) state.bvh = { code: "BVH-2026-01", client: "Trendfloor Baustelle" };
+      document.getElementById("inputBvhCode").value = state.bvh.code || "";
+      document.getElementById("inputBvhClient").value = state.bvh.client || "";
+      document.getElementById("inputBvhProjectTitle").value = state.name || "";
+      const sel = document.getElementById("bvhPresetSelect");
+      const matched = Array.from(sel.options).find(o => o.value.startsWith((state.bvh.code || "") + "|"));
+      sel.value = matched ? matched.value : "custom|Eigene BVH-Nummer";
+      document.getElementById("bvhModal").classList.remove("hidden");
+    });
+
+    document.getElementById("bvhPresetSelect").addEventListener("change", (e) => {
+      const [code, title] = e.target.value.split("|");
+      if (code !== "custom") {
+        document.getElementById("inputBvhCode").value = code;
+        if (title) document.getElementById("inputBvhProjectTitle").value = title;
+      }
+    });
+
+    document.getElementById("btnCloseBvhModal").addEventListener("click", () => {
+      document.getElementById("bvhModal").classList.add("hidden");
+    });
+
+    document.getElementById("btnSaveBvhModal").addEventListener("click", () => {
+      pushUndo();
+      state.bvh = {
+        code: document.getElementById("inputBvhCode").value.trim(),
+        client: document.getElementById("inputBvhClient").value.trim()
+      };
+      const pTitle = document.getElementById("inputBvhProjectTitle").value.trim();
+      if (pTitle) {
+        state.name = pTitle;
+        document.getElementById("projectName").value = pTitle;
+      }
+      saveAutosave();
+      document.getElementById("bvhModal").classList.add("hidden");
+    });
+
+    const btnToggleDeduct = document.getElementById("btnToggleDeduct");
+    if (btnToggleDeduct) {
+      btnToggleDeduct.addEventListener("click", () => {
+        if (!selectedItem || selectedItem.kind !== "opening") return;
+        const op = state.openings.find(o => o.id === selectedItem.id);
+        if (op) {
+          pushUndo();
+          op.deductBaseboard = !isOpeningDeducted(op);
+          selectElement(selectedItem);
+          updateMetrics();
+          render();
+          saveAutosave();
+        }
+      });
+    }
+
+    // Rooms & Material Modal (v010-Gemini)
+    let activeRoomsCache = [];
+    let selectedRoomIdx = 0;
+
+    function updateRoomMatPreview() {
+      const room = activeRoomsCache[selectedRoomIdx];
+      if (!room) return;
+      const waste = Number(document.getElementById("inputMatWaste").value) || 0;
+      const lenMm = Number(document.getElementById("inputMatLength").value) || 0;
+      const widMm = Number(document.getElementById("inputMatWidth").value) || 0;
+      const thkMm = Number(document.getElementById("inputMatThickness").value) || 0;
+      const neededM2 = room.areaM2 * (1 + waste / 100);
+      let extra = "";
+      if (lenMm > 0 && widMm > 0) {
+        const pieceM2 = (lenMm / 1000) * (widMm / 1000);
+        const pcs = Math.ceil(neededM2 / pieceM2);
+        extra = ` • ca. <strong>${pcs} Stk.</strong> (${lenMm}×${widMm}×${thkMm} mm)`;
+      }
+      document.getElementById("roomMatCalcSummary").innerHTML =
+        `Materialbedarf inkl. ${waste}% Verschnitt: <strong>${neededM2.toFixed(2).replace(".", ",")} m²</strong>${extra}`;
+    }
+
+    function loadRoomIntoModal(idx) {
+      selectedRoomIdx = idx;
+      const room = activeRoomsCache[idx];
+      if (!room) return;
+      const meta = ensureRoomMeta(room);
+      document.getElementById("inputRoomName").value = meta.name || `Raum ${room.index}`;
+      document.getElementById("roomStatArea").textContent = room.areaM2.toFixed(2).replace(".", ",") + " m²";
+      document.getElementById("roomStatPerim").textContent = formatMeters(room.perimCm) + " lfm";
+      document.getElementById("roomStatSkirting").textContent = formatMeters(getRoomSkirtingCm(room)) + " lfm";
+
+      const m = meta.material || {};
+      document.getElementById("inputMatCategory").value = m.category || "none";
+      const known = ["Tarkett", "Gerflor", "Inko", "Weitzer"];
+      if (known.includes(m.manufacturer)) {
+        document.getElementById("inputMatManufacturer").value = m.manufacturer;
+        document.getElementById("customManufacturerBox").classList.add("hidden");
+      } else if (m.manufacturer) {
+        document.getElementById("inputMatManufacturer").value = "custom";
+        document.getElementById("customManufacturerBox").classList.remove("hidden");
+        document.getElementById("inputMatManufacturerCustom").value = m.customManufacturer || m.manufacturer;
+      } else {
+        document.getElementById("inputMatManufacturer").value = "Tarkett";
+        document.getElementById("customManufacturerBox").classList.add("hidden");
+      }
+      document.getElementById("inputMatModel").value = m.model || "";
+      document.getElementById("inputMatLength").value = m.lengthMm || "";
+      document.getElementById("inputMatWidth").value = m.widthMm || "";
+      document.getElementById("inputMatThickness").value = m.thicknessMm || "";
+      document.getElementById("inputMatWaste").value = m.wastePercent ?? 10;
+      document.getElementById("inputMatPattern").value = m.layingPattern || "englisch_parallel";
+      updateRoomMatPreview();
+    }
+
+    function saveCurrentModalRoom() {
+      const room = activeRoomsCache[selectedRoomIdx];
+      if (!room) return;
+      const meta = ensureRoomMeta(room);
+      meta.name = document.getElementById("inputRoomName").value.trim() || `Raum ${room.index}`;
+      const manuSel = document.getElementById("inputMatManufacturer").value;
+      const manuCustom = document.getElementById("inputMatManufacturerCustom").value.trim();
+      meta.material = {
+        category: document.getElementById("inputMatCategory").value,
+        manufacturer: manuSel === "custom" ? (manuCustom || "Sonstiger") : manuSel,
+        customManufacturer: manuCustom,
+        model: document.getElementById("inputMatModel").value.trim(),
+        lengthMm: Number(document.getElementById("inputMatLength").value) || 0,
+        widthMm: Number(document.getElementById("inputMatWidth").value) || 0,
+        thicknessMm: Number(document.getElementById("inputMatThickness").value) || 0,
+        wastePercent: Number(document.getElementById("inputMatWaste").value) || 0,
+        layingPattern: document.getElementById("inputMatPattern").value
+      };
+    }
+
+    document.getElementById("btnRoomsMaterial").addEventListener("click", () => {
+      activeRoomsCache = findAllClosedRooms();
+      if (!activeRoomsCache.length) {
+        alert("Bitte zuerst einen geschlossenen Raum mit Wänden zeichnen.");
+        return;
+      }
+      const sel = document.getElementById("roomSelectDropdown");
+      sel.innerHTML = "";
+      activeRoomsCache.forEach((rm, idx) => {
+        const meta = ensureRoomMeta(rm);
+        const opt = document.createElement("option");
+        opt.value = idx;
+        opt.textContent = `${meta.name || rm.name} (${rm.areaM2.toFixed(2).replace(".", ",")} m²)`;
+        sel.appendChild(opt);
+      });
+      loadRoomIntoModal(0);
+      document.getElementById("roomsModal").classList.remove("hidden");
+    });
+
+    document.getElementById("roomSelectDropdown").addEventListener("change", (e) => {
+      saveCurrentModalRoom();
+      loadRoomIntoModal(Number(e.target.value) || 0);
+    });
+
+    document.getElementById("inputMatManufacturer").addEventListener("change", (e) => {
+      document.getElementById("customManufacturerBox").classList.toggle("hidden", e.target.value !== "custom");
+    });
+
+    ["inputMatLength", "inputMatWidth", "inputMatThickness", "inputMatWaste"].forEach(id => {
+      document.getElementById(id).addEventListener("input", updateRoomMatPreview);
+    });
+
+    document.getElementById("btnRotateRoomLabel").addEventListener("click", () => {
+      const room = activeRoomsCache[selectedRoomIdx];
+      if (!room) return;
+      const meta = ensureRoomMeta(room);
+      meta.rotationDeg = ((meta.rotationDeg || 0) + 15) % 360;
+      render();
+      saveAutosave();
+    });
+
+    document.getElementById("btnResetRoomLabel").addEventListener("click", () => {
+      const room = activeRoomsCache[selectedRoomIdx];
+      if (!room) return;
+      const meta = ensureRoomMeta(room);
+      meta.offsetX = 0;
+      meta.offsetY = 0;
+      meta.rotationDeg = 0;
+      render();
+      saveAutosave();
+    });
+
+    document.getElementById("btnCloseRoomsModal").addEventListener("click", () => {
+      document.getElementById("roomsModal").classList.add("hidden");
+    });
+
+    document.getElementById("btnSaveRoomDetails").addEventListener("click", () => {
+      pushUndo();
+      saveCurrentModalRoom();
+      updateMetrics();
+      render();
+      saveAutosave();
+      document.getElementById("roomsModal").classList.add("hidden");
+    });
+
+
+    document.querySelectorAll(".floor-tab").forEach(btn => {
+      btn.addEventListener("click", () => switchFloor(btn.dataset.floor));
+    });
+
+
+    const btnUnderlay = document.getElementById("btnToggleUnderlay");
+    if (btnUnderlay) {
+      btnUnderlay.addEventListener("click", () => {
+        showFloorUnderlay = !showFloorUnderlay;
+        btnUnderlay.classList.toggle("active", showFloorUnderlay);
+        render();
+      });
+    }
+
     document.getElementById("btnWallSettings").addEventListener("click", () => {
       openNumberModal({
         mode: "defaultWallThickness",
@@ -1396,6 +1909,7 @@
         state.walls = [];
         state.openings = [];
         state.notes = [];
+        state.roomMeta = {};
         clearSelection();
         updateMetrics();
         render();
@@ -1588,9 +2102,12 @@
 
       const list = getSavedProjects();
       const idx = list.findIndex(p => p.id === state.id);
-      const rooms = findAllClosedRooms();
+      drawFloorUnderlay();
+
+    const rooms = findAllClosedRooms();
       const totalArea = rooms.reduce((s, r) => s + r.areaM2, 0).toFixed(2).replace(".", ",");
 
+      syncStateToActiveFloor();
       const copy = JSON.parse(JSON.stringify(state));
       copy.version = APP_VERSION;
       copy.updatedAt = new Date().toLocaleString("de-AT", { dateStyle: "short", timeStyle: "short" });
@@ -1615,9 +2132,11 @@
         defaultWallType: "wall",
         defaultDoorType: "door-in",
         defaultWindowType: "win-standard",
+        bvh: { code: "", client: "" },
         walls: [],
         openings: [],
         notes: [],
+        roomMeta: {},
         pattern: "none"
       };
       document.getElementById("projectName").value = state.name;
@@ -1695,6 +2214,14 @@
     try {
       const cur = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
       if (cur.length > 0) return cur;
+      const v9 = JSON.parse(localStorage.getItem("aufmass_planer_projects_v009") || "[]");
+      if (v9.length > 0) return v9;
+      const v8 = JSON.parse(localStorage.getItem("aufmass_planer_projects_v008") || "[]");
+      if (v8.length > 0) return v8;
+      const v7 = JSON.parse(localStorage.getItem("aufmass_planer_projects_v007") || "[]");
+      if (v7.length > 0) return v7;
+      const v5 = JSON.parse(localStorage.getItem("aufmass_planer_projects_v005") || "[]");
+      if (v5.length > 0) return v5;
       return JSON.parse(localStorage.getItem("aufmass_planer_projects_v4") || "[]");
     } catch {
       return [];
@@ -1729,6 +2256,8 @@
       div.querySelector(".load-btn").addEventListener("click", () => {
         state = JSON.parse(JSON.stringify(proj));
         state.version = APP_VERSION;
+        ensureFloorsInState();
+        updateFloorTabsUI();
         if (!state.defaultWallThickness) state.defaultWallThickness = 25;
         document.getElementById("projectName").value = state.name;
         updateHeaderInfo();

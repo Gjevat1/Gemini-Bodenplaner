@@ -1,4 +1,4 @@
-/* Aufmaß & Grundriss Planer | Version: v005-Gemini */
+/* Aufmaß & Grundriss Planer | Version: v010-Gemini */
 :root {
   --bg-dark: #0f172a;
   --bg-panel: #1e293b;
@@ -638,4 +638,172 @@ html, body {
   .metric-value, .metric-card.accent .metric-value {
     color: #000;
   }
+}
+
+
+/* --- Ergänzungen v010-Gemini: BVH- & Raum-/Material-Dialog --- */
+.room-selector-row {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.room-selector-row select {
+  flex: 1;
+  background: var(--bg-dark);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: #fff;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.room-form-scroll {
+  overflow-y: auto;
+  max-height: 56vh;
+  padding-right: 2px;
+}
+
+.form-row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.field-box {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.field-box.full {
+  grid-column: 1 / -1;
+}
+
+.field-box.hidden {
+  display: none;
+}
+
+.field-box input,
+.field-box select {
+  width: 100%;
+  background: var(--bg-dark);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: #fff;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  outline: none;
+  user-select: text;
+}
+
+.room-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.r-stat {
+  background: var(--bg-dark);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 6px 8px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+}
+
+.r-stat.accent {
+  border-color: rgba(249, 115, 22, 0.55);
+  background: rgba(249, 115, 22, 0.12);
+}
+
+.r-stat small {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.r-stat strong {
+  font-size: 13px;
+  color: #fff;
+  margin-top: 2px;
+}
+
+.r-stat.accent strong {
+  color: #fdba74;
+}
+
+.mat-summary-box {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  font-size: 12px;
+  color: #a7f3d0;
+}
+
+
+/* --- Ergänzungen v010-Gemini: 1-Klick-Umschalter EG / 1. OG --- */
+.floor-switch-group {
+  display: inline-flex;
+  background: var(--bg-dark);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.floor-tab {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 5px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.floor-tab.active {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* Sicherstellen, dass EG / 1. OG im Kopf immer gut sichtbar und klickbar bleiben */
+.title-badge-row {
+  flex-wrap: wrap;
+}
+.floor-switch-group {
+  flex-shrink: 0;
+  z-index: 5;
+}
+.floor-tab {
+  min-height: 24px;
+}
+
+.underlay-toggle-btn {
+  background: var(--bg-dark);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 800;
+  padding: 4px 7px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.underlay-toggle-btn.active {
+  border-color: rgba(148, 163, 184, 0.7);
+  background: rgba(148, 163, 184, 0.18);
+  color: #e2e8f0;
 }

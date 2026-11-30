@@ -1,11 +1,15 @@
-AUFMASS & GRUNDRISS PLANER — v005-Gemini
+AUFMASS & GRUNDRISS PLANER — v010-Gemini
 ==========================================
-Erstellt mit Gemini
+Basis: v007-Gemini unverändert erhalten + 1-Klick-Umschalter zwischen Erdgeschoss (EG) und 1. Stock (1. OG).
 
-Neuerungen & Verbesserungen in v005-Gemini:
-1. Klare Versionskennzeichnung (v005-Gemini) im Kopfbereich, in den Projekt-Dialogen, Dateiköpfen und Export-Dateinamen.
-2. Präzise Mehrfachraum-Erkennung mit T-Kreuzungs-Schnittpunkten (buildPlanarSegments):
-   - Wenn eine Trennwand auf eine durchgehende Wand trifft, wird die Wand intern exakt am Stoßpunkt geteilt.
-   - Jeder abgetrennte Raum (Zimmer, Bad, WC, Flur) erhält eigene m²- und Umfangs-Angaben (m), ohne Doppelzählung von Außenringen.
-3. Typ-Auswahl (🏷️ Typ) für Wände & Trennwände, Türen (Innen-, Außen-, Doppel-, Schiebe-, Balkontür) sowie Fenster (Standard, Doppel, Balkon, Breit).
-4. Projektspeicherung im Browser (inkl. Übernahme aus v4) sowie PNG-, PDF- und JSON-Export.
+Neu in v010-Gemini:
+- Direkt neben dem Versions-Badge oben links sind die Schalter „EG“ und „1. OG“ gut sichtbar platziert.
+- Mit einem Klick wechselst du direkt zwischen Erdgeschoss und 1. Stock:
+  - Jedes Geschoss hat eigene Wände, Türen/Fenster, Räume, Sockelleisten-Berechnung, Bodenbeläge/Materialien und Notizen.
+  - Deine bisherigen Daten aus v007 / v005 / v4 werden automatisch ins Erdgeschoss (EG) übernommen.
+  - Beim Speichern, Laden, Autosave und Rückgängig bleiben beide Geschosse zusammen erhalten.
+
+Neu in v010-Gemini:
+- Wenn du im EG gezeichnet hast und auf „1. OG“ wechselst (oder umgekehrt), liegen die Wände des anderen Geschosses deckungsgleich in Hellgrau darunter.
+- Die hellgraue Unterlage ist nicht anklickbar, sodass du beim Auswählen und Bearbeiten nicht versehentlich die falsche Etage triffst.
+- Mit dem Schalter „👻 EG/OG“ oben lässt sich die hellgraue Unterlage bei Bedarf ein- oder ausblenden.
