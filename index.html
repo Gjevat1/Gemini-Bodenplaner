@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#1e293b" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <title>Aufmaß & Grundriss Planer (v010-Gemini)</title>
+  <title>Aufmaß & Grundriss Planer (v011-Gemini)</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon.svg" />
@@ -23,7 +23,7 @@
       <div class="project-title-wrap">
         <div class="title-badge-row">
           <input type="text" id="projectName" value="Baustelle / Raum 1" aria-label="Projektname" />
-          <span class="version-pill">v010-Gemini</span>
+          <span class="version-pill">v011-Gemini</span>
           <div class="floor-switch-group" role="group" aria-label="Geschoss wählen">
             <button type="button" class="floor-tab active" data-floor="eg" id="btnFloorEG" title="Erdgeschoss bearbeiten">EG</button>
             <button type="button" class="floor-tab" data-floor="og1" id="btnFloorOG1" title="1. Stock bearbeiten">1. OG</button>
@@ -178,7 +178,7 @@
   <!-- Modal: Speichern, Laden & Export -->
   <div class="modal-backdrop hidden" id="projectsModal">
     <div class="modal-card modal-large">
-      <h3>Projekte speichern & verwalten <span class="version-pill">v010-Gemini</span>
+      <h3>Projekte speichern & verwalten <span class="version-pill">v011-Gemini</span>
           <div class="floor-switch-group" role="group" aria-label="Geschoss wählen">
             <button type="button" class="floor-tab active" data-floor="eg" id="btnFloorEG" title="Erdgeschoss bearbeiten">EG</button>
             <button type="button" class="floor-tab" data-floor="og1" id="btnFloorOG1" title="1. Stock bearbeiten">1. OG</button>
@@ -221,10 +221,10 @@
   </div>
 
   
-  <!-- Modal: BVH & Baustellen-Daten (v010-Gemini) -->
+  <!-- Modal: BVH & Baustellen-Daten (v011-Gemini) -->
   <div class="modal-backdrop hidden" id="bvhModal">
     <div class="modal-card modal-large">
-      <h3>BVH &amp; Baustellen-Daten <span class="version-pill">v010-Gemini</span>
+      <h3>BVH &amp; Baustellen-Daten <span class="version-pill">v011-Gemini</span>
           <div class="floor-switch-group" role="group" aria-label="Geschoss wählen">
             <button type="button" class="floor-tab active" data-floor="eg" id="btnFloorEG" title="Erdgeschoss bearbeiten">EG</button>
             <button type="button" class="floor-tab" data-floor="og1" id="btnFloorOG1" title="1. Stock bearbeiten">1. OG</button>
@@ -262,10 +262,10 @@
     </div>
   </div>
 
-  <!-- Modal: Räume beschriften, Sockelleiste (m1) & Bodenbelag/Platte (v010-Gemini) -->
+  <!-- Modal: Räume beschriften, Sockelleiste (m1) & Bodenbelag/Platte (v011-Gemini) -->
   <div class="modal-backdrop hidden" id="roomsModal">
     <div class="modal-card modal-large">
-      <h3>Räume, Sockelleiste &amp; Material <span class="version-pill">v010-Gemini</span>
+      <h3>Räume, Sockelleiste &amp; Material <span class="version-pill">v011-Gemini</span>
           <div class="floor-switch-group" role="group" aria-label="Geschoss wählen">
             <button type="button" class="floor-tab active" data-floor="eg" id="btnFloorEG" title="Erdgeschoss bearbeiten">EG</button>
             <button type="button" class="floor-tab" data-floor="og1" id="btnFloorOG1" title="1. Stock bearbeiten">1. OG</button>
@@ -365,6 +365,32 @@
               <option value="caromuster">Caromuster</option>
               <option value="bahnenware">Bahnenware</option>
               <option value="plattenstoss">Plattenstoß (V100 / Verlegeplatten)</option>
+            </select>
+          </label>
+        </div>
+
+        
+        <h4 class="list-heading" style="margin-top:10px;">Darstellung &amp; Verlegemuster nur für diesen Raum</h4>
+        <div class="form-row-2">
+          <label class="field-box">
+            <span>Raumfarbe / Belagsoptik</span>
+            <select id="inputRoomFillStyle">
+              <option value="auto">Automatisch (wie bisher)</option>
+              <option value="wood">Holz / Parkett (warm)</option>
+              <option value="tile">Fliesen / Bad &amp; WC (hellblau/grau)</option>
+              <option value="vinyl">Vinyl / Linoleum (neutral)</option>
+              <option value="carpet">Teppich (sanft)</option>
+            </select>
+          </label>
+          <label class="field-box">
+            <span>Muster im Raum</span>
+            <select id="inputRoomPattern">
+              <option value="inherit">Wie globaler Plan</option>
+              <option value="none">Kein Muster</option>
+              <option value="plank-0">Dielen 0° (Waagerecht)</option>
+              <option value="plank-90">Dielen 90° (Senkrecht)</option>
+              <option value="plank-45">Diagonal (45°)</option>
+              <option value="herringbone">Fischgrät</option>
             </select>
           </label>
         </div>

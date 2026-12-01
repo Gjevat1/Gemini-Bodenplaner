@@ -1,15 +1,15 @@
 /**
  * Aufmaß & Grundriss Planer
- * Version: v010-Gemini
+ * Version: v011-Gemini
  * Erstellt mit Gemini
  */
 (() => {
-  const APP_VERSION = "v010-Gemini";
+  const APP_VERSION = "v011-Gemini";
   const SNAP_STEP = 10; // 10 cm Rasterfang
   const GRID_MAJOR = 100; // 100 cm = 1 m
   const GRID_MINOR = 50;  // 50 cm = 0,5 m
-  const STORAGE_KEY = "aufmass_planer_projects_v010";
-  const AUTOSAVE_KEY = "aufmass_planer_autosave_v010";
+  const STORAGE_KEY = "aufmass_planer_projects_v011";
+  const AUTOSAVE_KEY = "aufmass_planer_autosave_v011";
 
   const WALL_TYPES = [
     { id: "wall", label: "Massivwand / Außenwand", thickCm: 25, dash: false, isPartition: false },
@@ -180,7 +180,7 @@
 
   function loadAutosaveIfExists() {
     try {
-      const raw = localStorage.getItem(AUTOSAVE_KEY) || localStorage.getItem("aufmass_planer_autosave_v009") || localStorage.getItem("aufmass_planer_autosave_v008") || localStorage.getItem("aufmass_planer_autosave_v007") || localStorage.getItem("aufmass_planer_autosave_v005") || localStorage.getItem("aufmass_planer_autosave_v4");
+      const raw = localStorage.getItem(AUTOSAVE_KEY) || localStorage.getItem("aufmass_planer_autosave_v010") || localStorage.getItem("aufmass_planer_autosave_v009") || localStorage.getItem("aufmass_planer_autosave_v008") || localStorage.getItem("aufmass_planer_autosave_v007") || localStorage.getItem("aufmass_planer_autosave_v005") || localStorage.getItem("aufmass_planer_autosave_v4");
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.walls) && parsed.walls.length > 0) {
@@ -355,9 +355,9 @@
     };
   }
 
-  // --- Saubere Raumerkennung (v010-Gemini): Teilt T-Kreuzungen & findet nur einzelne Raumzellen ---
+  // --- Saubere Raumerkennung (v011-Gemini): Teilt T-Kreuzungen & findet nur einzelne Raumzellen ---
   function buildPlanarSegments() {
-    const eps = 3;
+    const eps = 8;
     const splitPointsByWall = state.walls.map(w => [
       { x: w.x1, y: w.y1, t: 0 },
       { x: w.x2, y: w.y2, t: 1 }
@@ -374,7 +374,17 @@
           if (i === j) continue;
           const wB = state.walls[j];
           const proj = projectPointOnSegment(pt.x, pt.y, wB.x1, wB.y1, wB.x2, wB.y2);
-          if (proj.dist <= eps && proj.t > 0.02 && proj.t < 0.98) {
+          if (proj.dist <= eps) {
+            let splitX = proj.x;
+            let splitY = proj.y;
+            if (proj.t <= 0.04) { splitX = wB.x1; splitY = wB.y1; }
+            else if (proj.t >= 0.96) { splitX = wB.x2; splitY = wB.y2; }
+            const exists = splitPointsByWall[j].some(p => Math.hypot(p.x - splitX, p.y - splitY) <= eps);
+            if (!exists) {
+              splitPointsByWall[j].push({ x: Math.round(splitX), y: Math.round(splitY), t: proj.t });
+            }
+          }
+          if (false && proj.dist <= eps && proj.t > 0.02 && proj.t < 0.98) {
             const exists = splitPointsByWall[j].some(p => Math.hypot(p.x - proj.x, p.y - proj.y) <= eps);
             if (!exists) {
               splitPointsByWall[j].push({ x: Math.round(proj.x), y: Math.round(proj.y), t: proj.t });
@@ -471,7 +481,7 @@
 
         if (closed && poly.length >= 3) {
           const signedArea = computeSignedAreaCm2(poly) / 10000;
-          if (signedArea >= 0.4) {
+          if (signedArea >= 0.15) {
             visitedEdges.forEach(k => usedHalfEdges.add(k));
             rawCells.push({ poly, areaM2: signedArea });
           }
@@ -566,6 +576,8 @@
     if (!state.roomMeta[rk]) {
       state.roomMeta[rk] = {
         name: `Raum ${room.index}`,
+        fillStyle: "auto",
+        pattern: "inherit",
         offsetX: 0,
         offsetY: 0,
         rotationDeg: 0,
@@ -791,18 +803,36 @@
     }
     ctx.closePath();
 
+    const rMetaStyle = ensureRoomMeta(room);
+    const effPattern = (rMetaStyle.pattern && rMetaStyle.pattern !== "inherit")
+      ? rMetaStyle.pattern
+      : state.pattern;
+    const effFill = rMetaStyle.fillStyle || "auto";
+
+    const fillPresets = {
+      wood: { bg: "rgba(217, 119, 6, 0.14)", stroke: "rgba(180, 83, 9, 0.36)" },
+      tile: { bg: "rgba(14, 165, 233, 0.14)", stroke: "rgba(2, 132, 199, 0.38)" },
+      vinyl: { bg: "rgba(100, 116, 139, 0.14)", stroke: "rgba(71, 85, 105, 0.34)" },
+      carpet: { bg: "rgba(139, 92, 246, 0.13)", stroke: "rgba(109, 40, 217, 0.34)" }
+    };
+
     const palette = [
       "rgba(56, 189, 248, 0.09)",
       "rgba(249, 115, 22, 0.09)",
       "rgba(16, 185, 129, 0.09)",
       "rgba(139, 92, 246, 0.09)"
     ];
-    ctx.fillStyle = state.pattern !== "none"
-      ? "rgba(217, 119, 6, 0.10)"
-      : palette[(room.index - 1) % palette.length];
+
+    if (fillPresets[effFill]) {
+      ctx.fillStyle = fillPresets[effFill].bg;
+    } else {
+      ctx.fillStyle = effPattern !== "none"
+        ? "rgba(217, 119, 6, 0.10)"
+        : palette[(room.index - 1) % palette.length];
+    }
     ctx.fill();
 
-    if (state.pattern !== "none") {
+    if (effPattern !== "none") {
       ctx.clip();
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       for (const p of poly) {
@@ -812,24 +842,24 @@
         maxY = Math.max(maxY, p.y);
       }
 
-      ctx.strokeStyle = "rgba(180, 83, 9, 0.30)";
+      ctx.strokeStyle = fillPresets[effFill] ? fillPresets[effFill].stroke : "rgba(180, 83, 9, 0.30)";
       ctx.lineWidth = 1.1 / view.scale;
 
-      if (state.pattern === "plank-0") {
+      if (effPattern === "plank-0") {
         for (let y = minY; y <= maxY; y += 20) {
           ctx.beginPath();
           ctx.moveTo(minX, y);
           ctx.lineTo(maxX, y);
           ctx.stroke();
         }
-      } else if (state.pattern === "plank-90") {
+      } else if (effPattern === "plank-90") {
         for (let x = minX; x <= maxX; x += 20) {
           ctx.beginPath();
           ctx.moveTo(x, minY);
           ctx.lineTo(x, maxY);
           ctx.stroke();
         }
-      } else if (state.pattern === "plank-45") {
+      } else if (effPattern === "plank-45") {
         const span = (maxX - minX) + (maxY - minY);
         for (let d = -span; d <= span; d += 25) {
           ctx.beginPath();
@@ -837,7 +867,7 @@
           ctx.lineTo(minX + d - (maxY - minY), maxY);
           ctx.stroke();
         }
-      } else if (state.pattern === "herringbone") {
+      } else if (effPattern === "herringbone") {
         const size = 28;
         for (let y = minY - size * 2; y <= maxY + size * 2; y += size) {
           for (let x = minX - size * 2; x <= maxX + size * 2; x += size * 2) {
@@ -1680,7 +1710,7 @@
     });
 
 
-    // BVH Modal (v010-Gemini)
+    // BVH Modal (v011-Gemini)
     document.getElementById("btnBvhSettings").addEventListener("click", () => {
       if (!state.bvh) state.bvh = { code: "BVH-2026-01", client: "Trendfloor Baustelle" };
       document.getElementById("inputBvhCode").value = state.bvh.code || "";
@@ -1735,7 +1765,7 @@
       });
     }
 
-    // Rooms & Material Modal (v010-Gemini)
+    // Rooms & Material Modal (v011-Gemini)
     let activeRoomsCache = [];
     let selectedRoomIdx = 0;
 
@@ -1763,6 +1793,8 @@
       if (!room) return;
       const meta = ensureRoomMeta(room);
       document.getElementById("inputRoomName").value = meta.name || `Raum ${room.index}`;
+      document.getElementById("inputRoomFillStyle").value = meta.fillStyle || "auto";
+      document.getElementById("inputRoomPattern").value = meta.pattern || "inherit";
       document.getElementById("roomStatArea").textContent = room.areaM2.toFixed(2).replace(".", ",") + " m²";
       document.getElementById("roomStatPerim").textContent = formatMeters(room.perimCm) + " lfm";
       document.getElementById("roomStatSkirting").textContent = formatMeters(getRoomSkirtingCm(room)) + " lfm";
@@ -1795,6 +1827,8 @@
       if (!room) return;
       const meta = ensureRoomMeta(room);
       meta.name = document.getElementById("inputRoomName").value.trim() || `Raum ${room.index}`;
+      meta.fillStyle = document.getElementById("inputRoomFillStyle").value || "auto";
+      meta.pattern = document.getElementById("inputRoomPattern").value || "inherit";
       const manuSel = document.getElementById("inputMatManufacturer").value;
       const manuCustom = document.getElementById("inputMatManufacturerCustom").value.trim();
       meta.material = {
@@ -2214,6 +2248,8 @@
     try {
       const cur = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
       if (cur.length > 0) return cur;
+      const v10 = JSON.parse(localStorage.getItem("aufmass_planer_projects_v010") || "[]");
+      if (v10.length > 0) return v10;
       const v9 = JSON.parse(localStorage.getItem("aufmass_planer_projects_v009") || "[]");
       if (v9.length > 0) return v9;
       const v8 = JSON.parse(localStorage.getItem("aufmass_planer_projects_v008") || "[]");

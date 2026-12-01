@@ -1,15 +1,19 @@
-AUFMASS & GRUNDRISS PLANER — v010-Gemini
+AUFMASS & GRUNDRISS PLANER — v011-Gemini
 ==========================================
 Basis: v007-Gemini unverändert erhalten + 1-Klick-Umschalter zwischen Erdgeschoss (EG) und 1. Stock (1. OG).
 
-Neu in v010-Gemini:
+Neu in v011-Gemini:
 - Direkt neben dem Versions-Badge oben links sind die Schalter „EG“ und „1. OG“ gut sichtbar platziert.
 - Mit einem Klick wechselst du direkt zwischen Erdgeschoss und 1. Stock:
   - Jedes Geschoss hat eigene Wände, Türen/Fenster, Räume, Sockelleisten-Berechnung, Bodenbeläge/Materialien und Notizen.
   - Deine bisherigen Daten aus v007 / v005 / v4 werden automatisch ins Erdgeschoss (EG) übernommen.
   - Beim Speichern, Laden, Autosave und Rückgängig bleiben beide Geschosse zusammen erhalten.
 
-Neu in v010-Gemini:
+Neu in v011-Gemini:
 - Wenn du im EG gezeichnet hast und auf „1. OG“ wechselst (oder umgekehrt), liegen die Wände des anderen Geschosses deckungsgleich in Hellgrau darunter.
 - Die hellgraue Unterlage ist nicht anklickbar, sodass du beim Auswählen und Bearbeiten nicht versehentlich die falsche Etage triffst.
 - Mit dem Schalter „👻 EG/OG“ oben lässt sich die hellgraue Unterlage bei Bedarf ein- oder ausblenden.
+
+Neu in v011-Gemini:
+- Belag & Muster pro Raum: Über „🏠“ lässt sich für jeden Raum einzeln wählen, ob er Holz/Parkett, Fliesen (z. B. Bad/WC), Vinyl oder Teppich sowie eigenes Muster oder „Wie globaler Plan“ nutzt.
+- Zuverlässigere Raumtrennung: Ecken und T-Stöße werden mit größerer Fangtoleranz (8 cm) geschlossen und auch kleinere Räume (ab 0,15 m², z. B. WC oder Bad) als eigene Räume mit eigenen m² erkannt.

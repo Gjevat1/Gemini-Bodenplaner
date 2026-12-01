@@ -1,4 +1,4 @@
-/* Aufmaß & Grundriss Planer | Version: v010-Gemini */
+/* Aufmaß & Grundriss Planer | Version: v011-Gemini */
 :root {
   --bg-dark: #0f172a;
   --bg-panel: #1e293b;
@@ -641,7 +641,7 @@ html, body {
 }
 
 
-/* --- Ergänzungen v010-Gemini: BVH- & Raum-/Material-Dialog --- */
+/* --- Ergänzungen v011-Gemini: BVH- & Raum-/Material-Dialog --- */
 .room-selector-row {
   display: flex;
   gap: 6px;
@@ -750,7 +750,7 @@ html, body {
 }
 
 
-/* --- Ergänzungen v010-Gemini: 1-Klick-Umschalter EG / 1. OG --- */
+/* --- Ergänzungen v011-Gemini: 1-Klick-Umschalter EG / 1. OG --- */
 .floor-switch-group {
   display: inline-flex;
   background: var(--bg-dark);
