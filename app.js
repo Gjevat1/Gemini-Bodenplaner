@@ -1,15 +1,15 @@
 /**
  * Aufmaß & Grundriss Planer
- * Version: v011-Gemini
+ * Version: v012-Gemini
  * Erstellt mit Gemini
  */
 (() => {
-  const APP_VERSION = "v011-Gemini";
+  const APP_VERSION = "v012-Gemini";
   const SNAP_STEP = 10; // 10 cm Rasterfang
   const GRID_MAJOR = 100; // 100 cm = 1 m
   const GRID_MINOR = 50;  // 50 cm = 0,5 m
-  const STORAGE_KEY = "aufmass_planer_projects_v011";
-  const AUTOSAVE_KEY = "aufmass_planer_autosave_v011";
+  const STORAGE_KEY = "aufmass_planer_projects_v012";
+  const AUTOSAVE_KEY = "aufmass_planer_autosave_v012";
 
   const WALL_TYPES = [
     { id: "wall", label: "Massivwand / Außenwand", thickCm: 25, dash: false, isPartition: false },
@@ -180,7 +180,7 @@
 
   function loadAutosaveIfExists() {
     try {
-      const raw = localStorage.getItem(AUTOSAVE_KEY) || localStorage.getItem("aufmass_planer_autosave_v010") || localStorage.getItem("aufmass_planer_autosave_v009") || localStorage.getItem("aufmass_planer_autosave_v008") || localStorage.getItem("aufmass_planer_autosave_v007") || localStorage.getItem("aufmass_planer_autosave_v005") || localStorage.getItem("aufmass_planer_autosave_v4");
+      const raw = localStorage.getItem(AUTOSAVE_KEY) || localStorage.getItem("aufmass_planer_autosave_v011") || localStorage.getItem("aufmass_planer_autosave_v010") || localStorage.getItem("aufmass_planer_autosave_v009") || localStorage.getItem("aufmass_planer_autosave_v008") || localStorage.getItem("aufmass_planer_autosave_v007") || localStorage.getItem("aufmass_planer_autosave_v005") || localStorage.getItem("aufmass_planer_autosave_v4");
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.walls) && parsed.walls.length > 0) {
@@ -355,56 +355,144 @@
     };
   }
 
-  // --- Saubere Raumerkennung (v011-Gemini): Teilt T-Kreuzungen & findet nur einzelne Raumzellen ---
+  // --- Saubere Raumerkennung (v012-Gemini): Tefunction segmentIntersectWithTol(a1, a2, b1, b2, tol) {
+    const r = { x: a2.x - a1.x, y: a2.y - a1.y };
+    const s = { x: b2.x - b1.x, y: b2.y - b1.y };
+    const denom = r.x * s.y - r.y * s.x;
+    if (Math.abs(denom) < 1e-6) return null;
+    const qp = { x: b1.x - a1.x, y: b1.y - a1.y };
+    const t = (qp.x * s.y - qp.y * s.x) / denom;
+    const u = (qp.x * r.y - qp.y * r.x) / denom;
+    const lenA = Math.max(1, Math.hypot(r.x, r.y));
+    const lenB = Math.max(1, Math.hypot(s.x, s.y));
+    const padA = tol / lenA;
+    const padB = tol / lenB;
+    if (t >= -padA && t <= 1 + padA && u >= -padB && u <= 1 + padB) {
+      const tc = Math.max(0, Math.min(1, t));
+      return {
+        x: Math.round(a1.x + tc * r.x),
+        y: Math.round(a1.y + tc * r.y),
+        t: tc,
+        u: Math.max(0, Math.min(1, u))
+      };
+    }
+    return null;
+  }
+
   function buildPlanarSegments() {
-    const eps = 8;
-    const splitPointsByWall = state.walls.map(w => [
+    const eps = 12;
+    const rawPtsByWall = state.walls.map(w => [
       { x: w.x1, y: w.y1, t: 0 },
       { x: w.x2, y: w.y2, t: 1 }
     ]);
 
     for (let i = 0; i < state.walls.length; i++) {
       const wA = state.walls[i];
-      const endpoints = [
-        { x: wA.x1, y: wA.y1 },
-        { x: wA.x2, y: wA.y2 }
-      ];
-      for (const pt of endpoints) {
-        for (let j = 0; j < state.walls.length; j++) {
-          if (i === j) continue;
-          const wB = state.walls[j];
+      const a1 = { x: wA.x1, y: wA.y1 };
+      const a2 = { x: wA.x2, y: wA.y2 };
+      const endpoints = [a1, a2];
+
+      for (let j = 0; j < state.walls.length; j++) {
+        if (i === j) continue;
+        const wB = state.walls[j];
+        const b1 = { x: wB.x1, y: wB.y1 };
+        const b2 = { x: wB.x2, y: wB.y2 };
+
+        for (const pt of endpoints) {
           const proj = projectPointOnSegment(pt.x, pt.y, wB.x1, wB.y1, wB.x2, wB.y2);
           if (proj.dist <= eps) {
-            let splitX = proj.x;
-            let splitY = proj.y;
-            if (proj.t <= 0.04) { splitX = wB.x1; splitY = wB.y1; }
-            else if (proj.t >= 0.96) { splitX = wB.x2; splitY = wB.y2; }
-            const exists = splitPointsByWall[j].some(p => Math.hypot(p.x - splitX, p.y - splitY) <= eps);
-            if (!exists) {
-              splitPointsByWall[j].push({ x: Math.round(splitX), y: Math.round(splitY), t: proj.t });
-            }
+            let sx = proj.x;
+            let sy = proj.y;
+            let st = proj.t;
+            if (proj.t <= 0.05) { sx = wB.x1; sy = wB.y1; st = 0; }
+            else if (proj.t >= 0.95) { sx = wB.x2; sy = wB.y2; st = 1; }
+            rawPtsByWall[j].push({ x: Math.round(sx), y: Math.round(sy), t: st });
           }
-          if (false && proj.dist <= eps && proj.t > 0.02 && proj.t < 0.98) {
-            const exists = splitPointsByWall[j].some(p => Math.hypot(p.x - proj.x, p.y - proj.y) <= eps);
-            if (!exists) {
-              splitPointsByWall[j].push({ x: Math.round(proj.x), y: Math.round(proj.y), t: proj.t });
-            }
+        }
+
+        if (i < j) {
+          const inter = segmentIntersectWithTol(a1, a2, b1, b2, eps);
+          if (inter) {
+            rawPtsByWall[i].push({ x: inter.x, y: inter.y, t: inter.t });
+            rawPtsByWall[j].push({ x: inter.x, y: inter.y, t: inter.u });
           }
         }
       }
     }
 
+    const allPts = [];
+    for (let i = 0; i < rawPtsByWall.length; i++) {
+      for (const p of rawPtsByWall[i]) {
+        allPts.push({ wallIdx: i, x: p.x, y: p.y, t: p.t });
+      }
+    }
+
+    const clusters = [];
+    for (const p of allPts) {
+      let found = null;
+      for (const c of clusters) {
+        if (Math.hypot(p.x - c.cx, p.y - c.cy) <= eps) {
+          found = c;
+          break;
+        }
+      }
+      if (!found) {
+        clusters.push({ cx: p.x, cy: p.y, sumX: p.x, sumY: p.y, count: 1, key: `${p.x},${p.y}` });
+      } else {
+        found.sumX += p.x;
+        found.sumY += p.y;
+        found.count += 1;
+        found.cx = Math.round(found.sumX / found.count);
+        found.cy = Math.round(found.sumY / found.count);
+        found.key = `${found.cx},${found.cy}`;
+      }
+    }
+
+    function canonicalNode(x, y) {
+      let best = null;
+      let bestD = Infinity;
+      for (const c of clusters) {
+        const d = Math.hypot(x - c.cx, y - c.cy);
+        if (d < bestD) {
+          bestD = d;
+          best = c;
+        }
+      }
+      if (best && bestD <= eps * 1.5) {
+        return { x: best.cx, y: best.cy, k: best.key };
+      }
+      const rx = Math.round(x);
+      const ry = Math.round(y);
+      return { x: rx, y: ry, k: `${rx},${ry}` };
+    }
+
     const segments = [];
     for (let i = 0; i < state.walls.length; i++) {
-      const pts = splitPointsByWall[i].sort((a, b) => a.t - b.t);
-      for (let k = 0; k < pts.length - 1; k++) {
-        if (Math.hypot(pts[k + 1].x - pts[k].x, pts[k + 1].y - pts[k].y) >= 10) {
+      const mapped = rawPtsByWall[i].map(p => {
+        const cn = canonicalNode(p.x, p.y);
+        return { x: cn.x, y: cn.y, k: cn.k, t: p.t };
+      });
+      mapped.sort((a, b) => a.t - b.t);
+
+      const deduped = [];
+      for (const pt of mapped) {
+        if (!deduped.length || deduped[deduped.length - 1].k !== pt.k) {
+          deduped.push(pt);
+        }
+      }
+
+      for (let k = 0; k < deduped.length - 1; k++) {
+        const pA = deduped[k];
+        const pB = deduped[k + 1];
+        if (pA.k !== pB.k && Math.hypot(pB.x - pA.x, pB.y - pA.y) >= 10) {
           segments.push({
             id: `${state.walls[i].id}_s${k}`,
-            x1: pts[k].x,
-            y1: pts[k].y,
-            x2: pts[k + 1].x,
-            y2: pts[k + 1].y
+            x1: pA.x,
+            y1: pA.y,
+            k1: pA.k,
+            x2: pB.x,
+            y2: pB.y,
+            k2: pB.k
           });
         }
       }
@@ -415,12 +503,11 @@
   function findAllClosedRooms() {
     if (state.walls.length < 3) return [];
     const segments = buildPlanarSegments();
-    const key = (x, y) => `${Math.round(x)},${Math.round(y)}`;
     const adj = new Map();
 
     for (const s of segments) {
-      const k1 = key(s.x1, s.y1);
-      const k2 = key(s.x2, s.y2);
+      const k1 = s.k1 || `${Math.round(s.x1)},${Math.round(s.y1)}`;
+      const k2 = s.k2 || `${Math.round(s.x2)},${Math.round(s.y2)}`;
       if (k1 === k2) continue;
       if (!adj.has(k1)) adj.set(k1, []);
       if (!adj.has(k2)) adj.set(k2, []);
@@ -432,9 +519,11 @@
     const rawCells = [];
 
     for (const s of segments) {
+      const k1 = s.k1 || `${Math.round(s.x1)},${Math.round(s.y1)}`;
+      const k2 = s.k2 || `${Math.round(s.x2)},${Math.round(s.y2)}`;
       const dirs = [
-        { from: { x: s.x1, y: s.y1, k: key(s.x1, s.y1) }, to: { x: s.x2, y: s.y2, k: key(s.x2, s.y2) } },
-        { from: { x: s.x2, y: s.y2, k: key(s.x2, s.y2) }, to: { x: s.x1, y: s.y1, k: key(s.x1, s.y1) } }
+        { from: { x: s.x1, y: s.y1, k: k1 }, to: { x: s.x2, y: s.y2, k: k2 } },
+        { from: { x: s.x2, y: s.y2, k: k2 }, to: { x: s.x1, y: s.y1, k: k1 } }
       ];
 
       for (const d of dirs) {
@@ -447,7 +536,7 @@
         let currTo = d.to;
         let closed = false;
 
-        for (let step = 0; step < 30; step++) {
+        for (let step = 0; step < 120; step++) {
           const ek = `${currFrom.k}->${currTo.k}`;
           visitedEdges.push(ek);
           poly.push(currTo);
@@ -500,13 +589,13 @@
     }
 
     const filteredCells = uniqueCells.filter((cell, i) => {
-      const containsOthers = uniqueCells.some((other, j) => {
+      const containedOthers = uniqueCells.filter((other, j) => {
         if (i === j || other.areaM2 >= cell.areaM2 * 0.92) return false;
         const ocx = other.poly.reduce((s, p) => s + p.x, 0) / other.poly.length;
         const ocy = other.poly.reduce((s, p) => s + p.y, 0) / other.poly.length;
         return isPointInPolygon(ocx, ocy, cell.poly);
       });
-      return !containsOthers;
+      return containedOthers.length === 0;
     });
 
     return filteredCells.map((cell, idx) => {
@@ -519,6 +608,13 @@
         poly: cell.poly,
         areaM2: cell.areaM2,
         perimCm,
+        cx,
+        cy
+      };
+    });
+  }
+
+  perimCm,
         cx,
         cy
       };
@@ -1710,7 +1806,7 @@
     });
 
 
-    // BVH Modal (v011-Gemini)
+    // BVH Modal (v012-Gemini)
     document.getElementById("btnBvhSettings").addEventListener("click", () => {
       if (!state.bvh) state.bvh = { code: "BVH-2026-01", client: "Trendfloor Baustelle" };
       document.getElementById("inputBvhCode").value = state.bvh.code || "";
@@ -1765,7 +1861,7 @@
       });
     }
 
-    // Rooms & Material Modal (v011-Gemini)
+    // Rooms & Material Modal (v012-Gemini)
     let activeRoomsCache = [];
     let selectedRoomIdx = 0;
 
@@ -2248,6 +2344,8 @@
     try {
       const cur = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
       if (cur.length > 0) return cur;
+      const v11 = JSON.parse(localStorage.getItem("aufmass_planer_projects_v011") || "[]");
+      if (v11.length > 0) return v11;
       const v10 = JSON.parse(localStorage.getItem("aufmass_planer_projects_v010") || "[]");
       if (v10.length > 0) return v10;
       const v9 = JSON.parse(localStorage.getItem("aufmass_planer_projects_v009") || "[]");
