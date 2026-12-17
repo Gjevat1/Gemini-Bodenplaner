@@ -1,15 +1,15 @@
 /**
  * Aufmaß & Grundriss Planer
- * Version: v012-Gemini
+ * Version: v013-Gemini
  * Erstellt mit Gemini
  */
 (() => {
-  const APP_VERSION = "v012-Gemini";
+  const APP_VERSION = "v013-Gemini";
   const SNAP_STEP = 10; // 10 cm Rasterfang
   const GRID_MAJOR = 100; // 100 cm = 1 m
   const GRID_MINOR = 50;  // 50 cm = 0,5 m
-  const STORAGE_KEY = "aufmass_planer_projects_v012";
-  const AUTOSAVE_KEY = "aufmass_planer_autosave_v012";
+  const STORAGE_KEY = "aufmass_planer_projects_v013";
+  const AUTOSAVE_KEY = "aufmass_planer_autosave_v013";
 
   const WALL_TYPES = [
     { id: "wall", label: "Massivwand / Außenwand", thickCm: 25, dash: false, isPartition: false },
@@ -178,19 +178,6 @@
     updateMetrics();
   }
 
-  function loadAutosaveIfExists() {
-    try {
-      const raw = localStorage.getItem(AUTOSAVE_KEY) || localStorage.getItem("aufmass_planer_autosave_v011") || localStorage.getItem("aufmass_planer_autosave_v010") || localStorage.getItem("aufmass_planer_autosave_v009") || localStorage.getItem("aufmass_planer_autosave_v008") || localStorage.getItem("aufmass_planer_autosave_v007") || localStorage.getItem("aufmass_planer_autosave_v005") || localStorage.getItem("aufmass_planer_autosave_v4");
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.walls) && parsed.walls.length > 0) {
-          state = Object.assign(state, parsed, { version: APP_VERSION });
-          document.getElementById("projectName").value = state.name || "Baustelle / Raum 1";
-        }
-      }
-    } catch {}
-  }
-
   function saveAutosave() {
     try {
       syncStateToActiveFloor();
@@ -355,144 +342,45 @@
     };
   }
 
-  // --- Saubere Raumerkennung (v012-Gemini): Tefunction segmentIntersectWithTol(a1, a2, b1, b2, tol) {
-    const r = { x: a2.x - a1.x, y: a2.y - a1.y };
-    const s = { x: b2.x - b1.x, y: b2.y - b1.y };
-    const denom = r.x * s.y - r.y * s.x;
-    if (Math.abs(denom) < 1e-6) return null;
-    const qp = { x: b1.x - a1.x, y: b1.y - a1.y };
-    const t = (qp.x * s.y - qp.y * s.x) / denom;
-    const u = (qp.x * r.y - qp.y * r.x) / denom;
-    const lenA = Math.max(1, Math.hypot(r.x, r.y));
-    const lenB = Math.max(1, Math.hypot(s.x, s.y));
-    const padA = tol / lenA;
-    const padB = tol / lenB;
-    if (t >= -padA && t <= 1 + padA && u >= -padB && u <= 1 + padB) {
-      const tc = Math.max(0, Math.min(1, t));
-      return {
-        x: Math.round(a1.x + tc * r.x),
-        y: Math.round(a1.y + tc * r.y),
-        t: tc,
-        u: Math.max(0, Math.min(1, u))
-      };
-    }
-    return null;
-  }
-
-  function buildPlanarSegments() {
-    const eps = 12;
-    const rawPtsByWall = state.walls.map(w => [
+  // --- Saubere Raumerkennung (v013-Gemini): Tefunction buildPlanarSegments() {
+    const eps = 6;
+    const splitPointsByWall = state.walls.map(w => [
       { x: w.x1, y: w.y1, t: 0 },
       { x: w.x2, y: w.y2, t: 1 }
     ]);
 
     for (let i = 0; i < state.walls.length; i++) {
       const wA = state.walls[i];
-      const a1 = { x: wA.x1, y: wA.y1 };
-      const a2 = { x: wA.x2, y: wA.y2 };
-      const endpoints = [a1, a2];
-
-      for (let j = 0; j < state.walls.length; j++) {
-        if (i === j) continue;
-        const wB = state.walls[j];
-        const b1 = { x: wB.x1, y: wB.y1 };
-        const b2 = { x: wB.x2, y: wB.y2 };
-
-        for (const pt of endpoints) {
+      const endpoints = [
+        { x: wA.x1, y: wA.y1 },
+        { x: wA.x2, y: wA.y2 }
+      ];
+      for (const pt of endpoints) {
+        for (let j = 0; j < state.walls.length; j++) {
+          if (i === j) continue;
+          const wB = state.walls[j];
           const proj = projectPointOnSegment(pt.x, pt.y, wB.x1, wB.y1, wB.x2, wB.y2);
-          if (proj.dist <= eps) {
-            let sx = proj.x;
-            let sy = proj.y;
-            let st = proj.t;
-            if (proj.t <= 0.05) { sx = wB.x1; sy = wB.y1; st = 0; }
-            else if (proj.t >= 0.95) { sx = wB.x2; sy = wB.y2; st = 1; }
-            rawPtsByWall[j].push({ x: Math.round(sx), y: Math.round(sy), t: st });
-          }
-        }
-
-        if (i < j) {
-          const inter = segmentIntersectWithTol(a1, a2, b1, b2, eps);
-          if (inter) {
-            rawPtsByWall[i].push({ x: inter.x, y: inter.y, t: inter.t });
-            rawPtsByWall[j].push({ x: inter.x, y: inter.y, t: inter.u });
+          if (proj.dist <= eps && proj.t > 0.02 && proj.t < 0.98) {
+            const exists = splitPointsByWall[j].some(p => Math.hypot(p.x - proj.x, p.y - proj.y) <= eps);
+            if (!exists) {
+              splitPointsByWall[j].push({ x: Math.round(proj.x), y: Math.round(proj.y), t: proj.t });
+            }
           }
         }
       }
-    }
-
-    const allPts = [];
-    for (let i = 0; i < rawPtsByWall.length; i++) {
-      for (const p of rawPtsByWall[i]) {
-        allPts.push({ wallIdx: i, x: p.x, y: p.y, t: p.t });
-      }
-    }
-
-    const clusters = [];
-    for (const p of allPts) {
-      let found = null;
-      for (const c of clusters) {
-        if (Math.hypot(p.x - c.cx, p.y - c.cy) <= eps) {
-          found = c;
-          break;
-        }
-      }
-      if (!found) {
-        clusters.push({ cx: p.x, cy: p.y, sumX: p.x, sumY: p.y, count: 1, key: `${p.x},${p.y}` });
-      } else {
-        found.sumX += p.x;
-        found.sumY += p.y;
-        found.count += 1;
-        found.cx = Math.round(found.sumX / found.count);
-        found.cy = Math.round(found.sumY / found.count);
-        found.key = `${found.cx},${found.cy}`;
-      }
-    }
-
-    function canonicalNode(x, y) {
-      let best = null;
-      let bestD = Infinity;
-      for (const c of clusters) {
-        const d = Math.hypot(x - c.cx, y - c.cy);
-        if (d < bestD) {
-          bestD = d;
-          best = c;
-        }
-      }
-      if (best && bestD <= eps * 1.5) {
-        return { x: best.cx, y: best.cy, k: best.key };
-      }
-      const rx = Math.round(x);
-      const ry = Math.round(y);
-      return { x: rx, y: ry, k: `${rx},${ry}` };
     }
 
     const segments = [];
     for (let i = 0; i < state.walls.length; i++) {
-      const mapped = rawPtsByWall[i].map(p => {
-        const cn = canonicalNode(p.x, p.y);
-        return { x: cn.x, y: cn.y, k: cn.k, t: p.t };
-      });
-      mapped.sort((a, b) => a.t - b.t);
-
-      const deduped = [];
-      for (const pt of mapped) {
-        if (!deduped.length || deduped[deduped.length - 1].k !== pt.k) {
-          deduped.push(pt);
-        }
-      }
-
-      for (let k = 0; k < deduped.length - 1; k++) {
-        const pA = deduped[k];
-        const pB = deduped[k + 1];
-        if (pA.k !== pB.k && Math.hypot(pB.x - pA.x, pB.y - pA.y) >= 10) {
+      const pts = splitPointsByWall[i].sort((a, b) => a.t - b.t);
+      for (let k = 0; k < pts.length - 1; k++) {
+        if (Math.hypot(pts[k + 1].x - pts[k].x, pts[k + 1].y - pts[k].y) >= 10) {
           segments.push({
             id: `${state.walls[i].id}_s${k}`,
-            x1: pA.x,
-            y1: pA.y,
-            k1: pA.k,
-            x2: pB.x,
-            y2: pB.y,
-            k2: pB.k
+            x1: pts[k].x,
+            y1: pts[k].y,
+            x2: pts[k + 1].x,
+            y2: pts[k + 1].y
           });
         }
       }
@@ -503,11 +391,12 @@
   function findAllClosedRooms() {
     if (state.walls.length < 3) return [];
     const segments = buildPlanarSegments();
+    const key = (x, y) => `${Math.round(x)},${Math.round(y)}`;
     const adj = new Map();
 
     for (const s of segments) {
-      const k1 = s.k1 || `${Math.round(s.x1)},${Math.round(s.y1)}`;
-      const k2 = s.k2 || `${Math.round(s.x2)},${Math.round(s.y2)}`;
+      const k1 = key(s.x1, s.y1);
+      const k2 = key(s.x2, s.y2);
       if (k1 === k2) continue;
       if (!adj.has(k1)) adj.set(k1, []);
       if (!adj.has(k2)) adj.set(k2, []);
@@ -519,11 +408,9 @@
     const rawCells = [];
 
     for (const s of segments) {
-      const k1 = s.k1 || `${Math.round(s.x1)},${Math.round(s.y1)}`;
-      const k2 = s.k2 || `${Math.round(s.x2)},${Math.round(s.y2)}`;
       const dirs = [
-        { from: { x: s.x1, y: s.y1, k: k1 }, to: { x: s.x2, y: s.y2, k: k2 } },
-        { from: { x: s.x2, y: s.y2, k: k2 }, to: { x: s.x1, y: s.y1, k: k1 } }
+        { from: { x: s.x1, y: s.y1, k: key(s.x1, s.y1) }, to: { x: s.x2, y: s.y2, k: key(s.x2, s.y2) } },
+        { from: { x: s.x2, y: s.y2, k: key(s.x2, s.y2) }, to: { x: s.x1, y: s.y1, k: key(s.x1, s.y1) } }
       ];
 
       for (const d of dirs) {
@@ -536,7 +423,7 @@
         let currTo = d.to;
         let closed = false;
 
-        for (let step = 0; step < 120; step++) {
+        for (let step = 0; step < 45; step++) {
           const ek = `${currFrom.k}->${currTo.k}`;
           visitedEdges.push(ek);
           poly.push(currTo);
@@ -589,13 +476,13 @@
     }
 
     const filteredCells = uniqueCells.filter((cell, i) => {
-      const containedOthers = uniqueCells.filter((other, j) => {
+      const containsOthers = uniqueCells.some((other, j) => {
         if (i === j || other.areaM2 >= cell.areaM2 * 0.92) return false;
         const ocx = other.poly.reduce((s, p) => s + p.x, 0) / other.poly.length;
         const ocy = other.poly.reduce((s, p) => s + p.y, 0) / other.poly.length;
         return isPointInPolygon(ocx, ocy, cell.poly);
       });
-      return containedOthers.length === 0;
+      return !containsOthers;
     });
 
     return filteredCells.map((cell, idx) => {
@@ -608,13 +495,6 @@
         poly: cell.poly,
         areaM2: cell.areaM2,
         perimCm,
-        cx,
-        cy
-      };
-    });
-  }
-
-  perimCm,
         cx,
         cy
       };
@@ -1790,6 +1670,96 @@
     setTimeout(() => input.focus(), 50);
   }
 
+  function collectAllProjectsFromStorage() {
+    const merged = [];
+    const seenIds = new Set();
+    const seenSigs = new Set();
+
+    function addCandidate(item) {
+      if (!item || typeof item !== "object") return;
+      const hasWalls = Array.isArray(item.walls) && item.walls.length > 0;
+      const hasFloors = item.floors && typeof item.floors === "object" && (
+        (Array.isArray(item.floors.eg?.walls) && item.floors.eg.walls.length > 0) ||
+        (Array.isArray(item.floors.og1?.walls) && item.floors.og1.walls.length > 0)
+      );
+      if (!hasWalls && !hasFloors) return;
+      const id = item.id ? String(item.id) : "";
+      const sig = `${item.name || ""}|${(item.walls || []).length}|${JSON.stringify((item.walls || []).slice(0, 3))}`;
+      if (id && seenIds.has(id)) return;
+      if (!id && seenSigs.has(sig)) return;
+      if (id) seenIds.add(id);
+      seenSigs.add(sig);
+      merged.push(item);
+    }
+
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith("aufmass_planer_")) continue;
+        const raw = localStorage.getItem(k);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          parsed.forEach(addCandidate);
+        } else if (parsed && typeof parsed === "object") {
+          addCandidate(parsed);
+        }
+      }
+    } catch {}
+
+    return merged;
+  }
+
+  function getSavedProjects() {
+    try {
+      const cur = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+      const all = collectAllProjectsFromStorage();
+      const map = new Map();
+      for (const p of all) {
+        const key = p.id || `${p.name}_${(p.walls || []).length}`;
+        map.set(key, p);
+      }
+      for (const p of (Array.isArray(cur) ? cur : [])) {
+        const key = p.id || `${p.name}_${(p.walls || []).length}`;
+        map.set(key, p);
+      }
+      return Array.from(map.values());
+    } catch {
+      return [];
+    }
+  }
+
+  function loadAutosaveIfExists() {
+    try {
+      const candidateKeys = [
+        AUTOSAVE_KEY,
+        "aufmass_planer_autosave_v012",
+        "aufmass_planer_autosave_v011",
+        "aufmass_planer_autosave_v010",
+        "aufmass_planer_autosave_v009",
+        "aufmass_planer_autosave_v008",
+        "aufmass_planer_autosave_v007",
+        "aufmass_planer_autosave_v005",
+        "aufmass_planer_autosave_v4"
+      ];
+      for (const k of candidateKeys) {
+        const raw = localStorage.getItem(k);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw);
+        const hasWalls = parsed && Array.isArray(parsed.walls) && parsed.walls.length > 0;
+        const hasFloorWalls = parsed && parsed.floors && (
+          (Array.isArray(parsed.floors.eg?.walls) && parsed.floors.eg.walls.length > 0) ||
+          (Array.isArray(parsed.floors.og1?.walls) && parsed.floors.og1.walls.length > 0)
+        );
+        if (hasWalls || hasFloorWalls) {
+          state = Object.assign(state, parsed, { version: APP_VERSION });
+          document.getElementById("projectName").value = state.name || "Baustelle / Raum 1";
+          return;
+        }
+      }
+    } catch {}
+  }
+
   function bindUI() {
     document.querySelectorAll(".tool-btn").forEach(btn => {
       btn.addEventListener("click", () => {
@@ -1806,7 +1776,7 @@
     });
 
 
-    // BVH Modal (v012-Gemini)
+    // BVH Modal (v013-Gemini)
     document.getElementById("btnBvhSettings").addEventListener("click", () => {
       if (!state.bvh) state.bvh = { code: "BVH-2026-01", client: "Trendfloor Baustelle" };
       document.getElementById("inputBvhCode").value = state.bvh.code || "";
@@ -1861,7 +1831,7 @@
       });
     }
 
-    // Rooms & Material Modal (v012-Gemini)
+    // Rooms & Material Modal (v013-Gemini)
     let activeRoomsCache = [];
     let selectedRoomIdx = 0;
 
@@ -2338,28 +2308,6 @@
       };
       reader.readAsText(file);
     });
-  }
-
-  function getSavedProjects() {
-    try {
-      const cur = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-      if (cur.length > 0) return cur;
-      const v11 = JSON.parse(localStorage.getItem("aufmass_planer_projects_v011") || "[]");
-      if (v11.length > 0) return v11;
-      const v10 = JSON.parse(localStorage.getItem("aufmass_planer_projects_v010") || "[]");
-      if (v10.length > 0) return v10;
-      const v9 = JSON.parse(localStorage.getItem("aufmass_planer_projects_v009") || "[]");
-      if (v9.length > 0) return v9;
-      const v8 = JSON.parse(localStorage.getItem("aufmass_planer_projects_v008") || "[]");
-      if (v8.length > 0) return v8;
-      const v7 = JSON.parse(localStorage.getItem("aufmass_planer_projects_v007") || "[]");
-      if (v7.length > 0) return v7;
-      const v5 = JSON.parse(localStorage.getItem("aufmass_planer_projects_v005") || "[]");
-      if (v5.length > 0) return v5;
-      return JSON.parse(localStorage.getItem("aufmass_planer_projects_v4") || "[]");
-    } catch {
-      return [];
-    }
   }
 
   function refreshSavedList() {

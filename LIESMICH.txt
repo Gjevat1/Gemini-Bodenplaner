@@ -1,22 +1,17 @@
-AUFMASS & GRUNDRISS PLANER — v012-Gemini
-==========================================
-Basis: v007-Gemini unverändert erhalten + 1-Klick-Umschalter zwischen Erdgeschoss (EG) und 1. Stock (1. OG).
+AUFMASS & GRUNDRISS PLANER — v013-Gemini (Bereinigte Komplettversion)
+====================================================================
+Alle doppelten Funktionsbloecke wurden entfernt, saemtliche IDs geprueft.
 
-Neu in v012-Gemini:
-- Direkt neben dem Versions-Badge oben links sind die Schalter „EG“ und „1. OG“ gut sichtbar platziert.
-- Mit einem Klick wechselst du direkt zwischen Erdgeschoss und 1. Stock:
-  - Jedes Geschoss hat eigene Wände, Türen/Fenster, Räume, Sockelleisten-Berechnung, Bodenbeläge/Materialien und Notizen.
-  - Deine bisherigen Daten aus v007 / v005 / v4 werden automatisch ins Erdgeschoss (EG) übernommen.
-  - Beim Speichern, Laden, Autosave und Rückgängig bleiben beide Geschosse zusammen erhalten.
+Wichtiger Hinweis fuer GitHub Pages (gjevat1.github.io/Gemini-Bodenplaner/):
+- Die 5 Dateien (index.html, style.css, app.js, manifest.json, icon.svg) direkt in das Hauptverzeichnis des Repositories hochladen — nicht mischen mit aelteren Dateien.
+- Danach die Seite im Browser einmal komplett neu laden (Cache leeren).
 
-Neu in v012-Gemini:
-- Wenn du im EG gezeichnet hast und auf „1. OG“ wechselst (oder umgekehrt), liegen die Wände des anderen Geschosses deckungsgleich in Hellgrau darunter.
-- Die hellgraue Unterlage ist nicht anklickbar, sodass du beim Auswählen und Bearbeiten nicht versehentlich die falsche Etage triffst.
-- Mit dem Schalter „👻 EG/OG“ oben lässt sich die hellgraue Unterlage bei Bedarf ein- oder ausblenden.
-
-Neu in v012-Gemini:
-- Belag & Muster pro Raum: Über „🏠“ lässt sich für jeden Raum einzeln wählen, ob er Holz/Parkett, Fliesen (z. B. Bad/WC), Vinyl oder Teppich sowie eigenes Muster oder „Wie globaler Plan“ nutzt.
-- Zuverlässigere Raumtrennung: Ecken und T-Stöße werden mit größerer Fangtoleranz (8 cm) geschlossen und auch kleinere Räume (ab 0,15 m², z. B. WC oder Bad) als eigene Räume mit eigenen m² erkannt.
-
-Neu in v012-Gemini:
-- Eck- & Kreuzungserkennung verbessert: Wandenden und T-Stöße werden bis 12 cm Toleranz gebündelt, Schnittpunkte zwischen Wänden sauber geteilt und mehr Zyklusschritte (bis 120) für größere Grundrisse unterstützt, damit angrenzende Räume zuverlässig geschlossen werden.
+Enthaltene Funktionen:
+- 1-Klick-Umschalter EG / 1. OG oben links neben dem Versions-Badge
+- Hellgraue Unterlage des anderen Geschosses (👻 EG/OG) mit Fangpunkten
+- Stabile Raumerkennung (6 cm T-Stoss-Toleranz, ab 0,15 m2)
+- Raumbeschriftung, Netto-Sockelleiste (m1) und individueller Bodenbelag/Muster pro Raum (🏠)
+- BVH & Baustellen-Daten (🏗️)
+- Sockel-Abzug einzeln pro Tuer/Fenster umschaltbar
+- Erweiterte Tuer- & Fenstertypen
+- Automatische Zusammenfuehrung aller gespeicherten Projekte & Autosaves aus frueheren Versionen (v4, v005, v007–v012)
