@@ -349,7 +349,8 @@
     };
   }
 
-  // --- Saubere Raumerkennung (v015-Gemini): Tefunction buildPlanarSegments() {
+  // --- Saubere Raumerkennung (v015-Gemini) ---
+  function buildPlanarSegments() {
     const eps = 6;
     const splitPointsByWall = state.walls.map(w => [
       { x: w.x1, y: w.y1, t: 0 },
