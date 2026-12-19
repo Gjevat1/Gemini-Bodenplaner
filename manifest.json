@@ -1,6 +1,6 @@
 {
-  "name": "Aufmaß & Grundriss Planer (v013-Gemini)",
-  "short_name": "Grundriss v013-Gemini",
+  "name": "Aufmaß & Grundriss Planer",
+  "short_name": "Grundriss",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#0f172a",
