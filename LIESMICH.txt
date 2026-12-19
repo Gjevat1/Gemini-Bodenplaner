@@ -1,12 +1,16 @@
-AUFMASS & GRUNDRISS PLANER v2 (Handy-App)
-=======================================
+AUFMASS & GRUNDRISS PLANER — v014-Gemini (Kombiniert v2 + alle neuen Funktionen)
+=============================================================================
+Enthält alle bewährten Funktionen aus v2 (klassische Architektur-Doppellinien,
+Standard- und Einzelwandstärke, Laibungen/Nischen) kombiniert mit allen
+neuen Features:
 
-Neu in v2:
-- Wände als klassische Architektur-Doppellinien (innen leer)
-- Standard-Wandstärke über das Ziegel-Symbol (🧱) oben einstellbar (z. B. 12 cm, 25 cm, 30 cm, 38 cm)
-- Einzelne Wände nachträglich über "Auswahl -> 🧱 Stärke" individuell anpassbar
-- Deutlich erkennbare Laibungen / Nischen bei Türen, Balkontüren und Fenstern entsprechend der jeweiligen Wandstärke
+- Projektname & Adresse direkt oben im Kopf (synchron mit BVH-Modal 🏗️)
+- 1-Klick-Umschalter EG / 1. OG + hellgraue Unterlage (👻 EG/OG)
+- Stabile Raumerkennung (6 cm T-Stoß-Toleranz, ab 0,15 m²)
+- Raumbeschriftung, Netto-Sockelleiste (m¹) & individueller Belag/Muster pro Raum (🏠)
+- Sockel-Abzug einzeln pro Tür/Fenster umschaltbar
+- Automatische Übernahme aller gespeicherten Projekte & Autosaves (inkl. v2, v4, v005, v007–v013)
 
-Installation:
-1. ZIP-Datei im internen Speicher unter "Download" entpacken.
-2. "index.html" im Handy-Browser (Chrome / Samsung Internet) öffnen.
+Upload auf GitHub Pages (gjevat1.github.io/Gemini-Bodenplaner/):
+Die 5 Dateien (index.html, style.css, app.js, manifest.json, icon.svg) direkt
+in das Hauptverzeichnis hochladen — nicht mit älteren Dateien mischen.
