@@ -1,15 +1,15 @@
 /**
  * Aufmaß & Grundriss Planer
- * Version: v014-Gemini
+ * Version: v015-Gemini
  * Erstellt mit Gemini
  */
 (() => {
-  const APP_VERSION = "v014-Gemini";
+  const APP_VERSION = "v015-Gemini";
   const SNAP_STEP = 10; // 10 cm Rasterfang
   const GRID_MAJOR = 100; // 100 cm = 1 m
   const GRID_MINOR = 50;  // 50 cm = 0,5 m
-  const STORAGE_KEY = "aufmass_planer_projects_v014";
-  const AUTOSAVE_KEY = "aufmass_planer_autosave_v014";
+  const STORAGE_KEY = "aufmass_planer_projects_v015";
+  const AUTOSAVE_KEY = "aufmass_planer_autosave_v015";
 
   const WALL_TYPES = [
     { id: "wall", label: "Massivwand / Außenwand", thickCm: 25, dash: false, isPartition: false },
@@ -202,14 +202,12 @@
     view.scale = 0.85;
   }
 
-
   function syncHeaderAddressUI() {
     const el = document.getElementById("projectAddress");
     if (!el) return;
     if (!state.bvh) state.bvh = {};
     el.value = state.bvh.address || "";
   }
-
   function updateHeaderInfo() {
     document.getElementById("headerWallThick").textContent = `${state.defaultWallThickness} cm`;
     syncHeaderAddressUI();
@@ -351,7 +349,7 @@
     };
   }
 
-  // --- Saubere Raumerkennung (v014-Gemini): Tefunction buildPlanarSegments() {
+  // --- Saubere Raumerkennung (v015-Gemini): Tefunction buildPlanarSegments() {
     const eps = 6;
     const splitPointsByWall = state.walls.map(w => [
       { x: w.x1, y: w.y1, t: 0 },
@@ -1785,7 +1783,7 @@
     });
 
 
-    // BVH Modal (v014-Gemini)
+    // BVH Modal (v015-Gemini)
     document.getElementById("btnBvhSettings").addEventListener("click", () => {
       if (!state.bvh) state.bvh = { code: "BVH-2026-01", client: "Trendfloor Baustelle" };
       document.getElementById("inputBvhCode").value = state.bvh.code || "";
@@ -1840,7 +1838,7 @@
       });
     }
 
-    // Rooms & Material Modal (v014-Gemini)
+    // Rooms & Material Modal (v015-Gemini)
     let activeRoomsCache = [];
     let selectedRoomIdx = 0;
 
@@ -2026,16 +2024,14 @@
       }
     });
 
-    
-    const addrInput = document.getElementById("projectAddress");
-    if (addrInput) {
-      addrInput.addEventListener("input", (e) => {
+    const addrEl = document.getElementById("projectAddress");
+    if (addrEl) {
+      addrEl.addEventListener("input", (e) => {
         if (!state.bvh) state.bvh = {};
         state.bvh.address = e.target.value;
         saveAutosave();
       });
     }
-
     document.getElementById("projectName").addEventListener("input", (e) => {
       state.name = e.target.value || "Unbenannt";
       saveAutosave();

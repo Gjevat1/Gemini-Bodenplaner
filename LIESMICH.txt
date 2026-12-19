@@ -1,16 +1,10 @@
-AUFMASS & GRUNDRISS PLANER — v014-Gemini (Kombiniert v2 + alle neuen Funktionen)
-=============================================================================
-Enthält alle bewährten Funktionen aus v2 (klassische Architektur-Doppellinien,
-Standard- und Einzelwandstärke, Laibungen/Nischen) kombiniert mit allen
-neuen Features:
-
-- Projektname & Adresse direkt oben im Kopf (synchron mit BVH-Modal 🏗️)
-- 1-Klick-Umschalter EG / 1. OG + hellgraue Unterlage (👻 EG/OG)
-- Stabile Raumerkennung (6 cm T-Stoß-Toleranz, ab 0,15 m²)
-- Raumbeschriftung, Netto-Sockelleiste (m¹) & individueller Belag/Muster pro Raum (🏠)
-- Sockel-Abzug einzeln pro Tür/Fenster umschaltbar
-- Automatische Übernahme aller gespeicherten Projekte & Autosaves (inkl. v2, v4, v005, v007–v013)
+AUFMASS & GRUNDRISS PLANER — v015-Gemini
+==========================================
+Saubere Wiederherstellung auf Basis der geprüften v013-CLEAN-Version:
+- Zeichenfläche, Linien, Türen, Fenster, Wände und Auswahl funktionieren wieder vollständig.
+- Projektname & Adresse direkt oben im Kopf (mit state.bvh.address synchronisiert).
+- 1-Klick-Umschalter EG / 1. OG + hellgraue Unterlage (👻 EG/OG).
+- Alle alten Projekte/Autosaves (v2, v4, v005, v007–v014) bleiben über collectAllProjectsFromStorage() erhalten.
 
 Upload auf GitHub Pages (gjevat1.github.io/Gemini-Bodenplaner/):
-Die 5 Dateien (index.html, style.css, app.js, manifest.json, icon.svg) direkt
-in das Hauptverzeichnis hochladen — nicht mit älteren Dateien mischen.
+Alle 5 Dateien (index.html, style.css, app.js, manifest.json, icon.svg) direkt ins Hauptverzeichnis legen.
