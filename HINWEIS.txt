@@ -1,0 +1,10 @@
+Reparatur Aufmaß & Grundriss Planer v015-Gemini
+
+1. ZIP-Datei entpacken.
+2. Die enthaltene app.js in deinem GitHub-Projekt hochladen.
+3. Die bisherige app.js damit ersetzen (Dateiname exakt: app.js).
+4. In der App das Werkzeug „Auswahl“ wählen.
+5. Die Wand antippen und danach auf X tippen.
+
+Es wurde der fehlerhafte Funktionskopf in app.js korrigiert.
+Die index.html und gespeicherten Projekte wurden nicht verändert.
