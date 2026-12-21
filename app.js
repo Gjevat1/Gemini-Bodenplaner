@@ -129,7 +129,27 @@
   }
 
   function syncStateToActiveFloor() {
-    ensureFloorsInState();
+    // Nicht ensureFloorsInState() aufrufen: Diese Funktion würde die alten
+    // Stockwerksdaten zuerst zurück in state kopieren und Änderungen wie
+    // das Löschen einer Wand dadurch rückgängig machen.
+    if (!state.floors || typeof state.floors !== "object") {
+      state.floors = {
+        eg: {
+          label: "Erdgeschoss (EG)",
+          walls: Array.isArray(state.walls) ? state.walls : [],
+          openings: Array.isArray(state.openings) ? state.openings : [],
+          notes: Array.isArray(state.notes) ? state.notes : [],
+          roomMeta: state.roomMeta && typeof state.roomMeta === "object" ? state.roomMeta : {},
+          pattern: state.pattern || "none"
+        },
+        og1: makeEmptyFloorData("1. Stock (1. OG)")
+      };
+    }
+    if (!state.floors[activeFloorId]) {
+      state.floors[activeFloorId] = makeEmptyFloorData(
+        activeFloorId === "og1" ? "1. Stock (1. OG)" : "Erdgeschoss (EG)"
+      );
+    }
     const fl = state.floors[activeFloorId];
     fl.walls = state.walls;
     fl.openings = state.openings;
