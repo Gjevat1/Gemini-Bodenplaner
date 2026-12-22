@@ -129,9 +129,9 @@
   }
 
   function syncStateToActiveFloor() {
-    // Nicht ensureFloorsInState() aufrufen: Diese Funktion würde die alten
-    // Stockwerksdaten zuerst zurück in state kopieren und Änderungen wie
-    // das Löschen einer Wand dadurch rückgängig machen.
+    // Wichtig: Hier NICHT ensureFloorsInState() aufrufen.
+    // Diese Funktion lädt sonst zuerst die alte Etagenliste in state zurück.
+    // Stattdessen nur die Etagenstruktur absichern und den aktuellen Stand speichern.
     if (!state.floors || typeof state.floors !== "object") {
       state.floors = {
         eg: {
@@ -151,11 +151,11 @@
       );
     }
     const fl = state.floors[activeFloorId];
-    fl.walls = state.walls;
-    fl.openings = state.openings;
-    fl.notes = state.notes;
-    fl.roomMeta = state.roomMeta;
-    fl.pattern = state.pattern;
+    fl.walls = Array.isArray(state.walls) ? state.walls : [];
+    fl.openings = Array.isArray(state.openings) ? state.openings : [];
+    fl.notes = Array.isArray(state.notes) ? state.notes : [];
+    fl.roomMeta = state.roomMeta && typeof state.roomMeta === "object" ? state.roomMeta : {};
+    fl.pattern = state.pattern || "none";
   }
 
   function updateFloorTabsUI() {

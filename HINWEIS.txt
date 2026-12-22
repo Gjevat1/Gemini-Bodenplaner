@@ -1,18 +1,16 @@
-Trendfloor Aufmaß & Grundriss Planer – Reparatur X-Button
+Trendfloor Aufmaß & Grundriss Planer v015-Gemini
+Reparatur: X-Button / Stockwerk-Synchronisierung / Raumerkennung
 
-Diese app.js basiert auf der syntaktisch korrigierten Version und enthält zusätzlich
- die Korrektur der Stockwerk-Synchronisierung. Dadurch werden gelöschte Wände,
-Türen/Fenster und Notizen nicht mehr durch die alte Stockwerksliste zurückgeholt.
-
-INSTALLATION
 1. ZIP-Datei entpacken.
-2. In GitHub im Projektordner die bisherige app.js öffnen.
-3. Die neue app.js aus diesem ZIP hochladen und die bisherige Datei ersetzen.
-   Wichtig: app.js muss im selben Ordner wie index.html liegen.
-4. Änderungen mit Commit changes speichern.
-5. Die App neu laden. Falls noch die alte Version erscheint, Browserseite vollständig
-   schließen und den GitHub-Pages-Link erneut öffnen.
-6. Werkzeug „Auswahl“ wählen, Wand antippen und X drücken.
+2. Die enthaltene app.js im selben GitHub-Projektordner wie index.html hochladen.
+3. Die bisherige app.js ersetzen (Dateiname exakt: app.js).
+4. Commit changes speichern.
+5. App vollständig neu laden.
+6. Werkzeug „Auswahl“ wählen, eine Wand antippen und X drücken.
 
-Andere Projektdateien werden nicht geändert. Die Reparaturdatei wurde mit node --check
-auf JavaScript-Syntax geprüft. Ein Live-Test in deinem Browser war nicht möglich.
+Korrigiert wurden:
+- Der beschädigte Funktionskopf buildPlanarSegments() in Zeile 352.
+- syncStateToActiveFloor(): Der aktuelle Zustand wird gespeichert, ohne vorher die alte Etagenliste zurückzuladen.
+
+index.html und gespeicherte Projektdaten wurden nicht verändert.
+Die JavaScript-Syntax wurde mit node --check geprüft. Ein Live-Test in der veröffentlichten App war nicht möglich.
