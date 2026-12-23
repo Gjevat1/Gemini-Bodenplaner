@@ -1,0 +1,8 @@
+Minimaler Patch auf Basis der hochgeladenen v012-Gemini-Dateien
+====================================================================
+
+Geänderte Stellen in app.js (Löschlogik btnDeleteSelected unverändert):
+1. Syntaxfehler 'Tefunction segmentIntersectWithTol' -> 'function segmentIntersectWithTol' korrigiert.
+2. Verwaisten Doppel-Return am Ende von findAllClosedRooms() entfernt.
+3. Fang-/Schnitt-Toleranz in buildPlanarSegments() von eps = 12 auf eps = 16 erhöht.
+4. Doppelte drawFloorUnderlay()-Aufrufe in updateMetrics() und btnSaveLocal entfernt.
