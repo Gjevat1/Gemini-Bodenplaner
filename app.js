@@ -1,12 +1,12 @@
 /**
  * Aufmaß & Grundriss Planer
- * Version: v014-Gemini
+ * Version: v018-Gemini
  * Erstellt mit Gemini
  * Fixes: Syntaxfehler in segmentIntersectWithTol & findAllClosedRooms behoben,
  *        dynamische Geschosse (UG, EG, 1. OG, 2. OG ...) + sicheres ID-Löschen.
  */
 (() => {
-  const APP_VERSION = "v014-Gemini";
+  const APP_VERSION = "v018-Gemini";
   const SNAP_STEP = 10;
   const GRID_MAJOR = 100;
   const GRID_MINOR = 50;
@@ -106,7 +106,6 @@
       state.floors.eg = makeEmptyFloorData("EG", 0);
     }
     if (!state.floors[activeFloorId]) activeFloorId = "eg";
-    syncActiveFloorToState();
   }
 
   function syncActiveFloorToState() {
@@ -171,6 +170,7 @@
     floorViews[activeFloorId] = { offsetX: view.offsetX, offsetY: view.offsetY, scale: view.scale };
     activeFloorId = targetFloorId;
     ensureFloorsInState();
+    syncActiveFloorToState();
     clearSelection();
     undoStack = [];
     const savedView = floorViews[activeFloorId];
@@ -198,6 +198,7 @@
   function init() {
     loadAutosaveIfExists();
     ensureFloorsInState();
+    syncActiveFloorToState();
     resizeCanvas();
     centerView();
     bindUI();
@@ -973,7 +974,7 @@
     });
     document.getElementById("inputImportJSON").addEventListener("change", e => {
       const f = e.target.files[0]; if (!f) return;
-      const r = new FileReader(); r.onload = ev => { try { const d = JSON.parse(ev.target.result); state = Object.assign(state, d, { version: APP_VERSION }); ensureFloorsInState(); renderFloorTabsDynamic(); updateMetrics(); render(); saveAutosave(); document.getElementById("projectsModal").classList.add("hidden"); } catch { alert("Ungültige JSON-Datei."); } }; r.readAsText(f);
+      const r = new FileReader(); r.onload = ev => { try { const d = JSON.parse(ev.target.result); if (!d.floors) state.floors = null; state = Object.assign(state, d, { version: APP_VERSION }); ensureFloorsInState(); syncActiveFloorToState(); undoStack = []; clearSelection(); renderFloorTabsDynamic(); updateMetrics(); render(); saveAutosave(); document.getElementById("projectsModal").classList.add("hidden"); } catch { alert("Ungültige JSON-Datei."); } }; r.readAsText(f);
     });
   }
 
@@ -984,7 +985,7 @@
     list.forEach(p => {
       const div = document.createElement("div"); div.className = "saved-item";
       div.innerHTML = `<div class="saved-item-info"><span class="saved-item-title">${p.name}</span><span class="saved-item-meta">${p.updatedAt || ""}</span></div><div class="saved-item-actions"><button class="load-btn">Laden</button><button class="del">✕</button></div>`;
-      div.querySelector(".load-btn").onclick = () => { state = JSON.parse(JSON.stringify(p)); ensureFloorsInState(); renderFloorTabsDynamic(); updateMetrics(); render(); document.getElementById("projectsModal").classList.add("hidden"); };
+      div.querySelector(".load-btn").onclick = () => { state = JSON.parse(JSON.stringify(p)); ensureFloorsInState(); syncActiveFloorToState(); undoStack = []; clearSelection(); renderFloorTabsDynamic(); updateMetrics(); render(); document.getElementById("projectsModal").classList.add("hidden"); };
       div.querySelector(".del").onclick = () => { localStorage.setItem(STORAGE_KEY, JSON.stringify(list.filter(x => x.id !== p.id))); refreshSavedList(); };
       c.appendChild(div);
     });

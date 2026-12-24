@@ -1,5 +1,5 @@
-// Offline-Speicher der App (Version 075). Bei jeder neuen Version die Zahl erhöhen.
-const CACHE = "bodenplan-075";
+// Offline-Speicher der App (Version 076). Bei jeder neuen Version die Zahl erhöhen.
+const CACHE = "bodenplan-076";
 const FILES = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
