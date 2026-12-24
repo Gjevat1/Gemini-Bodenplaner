@@ -355,7 +355,7 @@
     };
   }
 
-  // --- Saubere Raumerkennung (v012-Gemini): function segmentIntersectWithTol(a1, a2, b1, b2, tol) {
+  // --- Saubere Raumerkennung (v012-Gemini): Tefunction segmentIntersectWithTol(a1, a2, b1, b2, tol) {
     const r = { x: a2.x - a1.x, y: a2.y - a1.y };
     const s = { x: b2.x - b1.x, y: b2.y - b1.y };
     const denom = r.x * s.y - r.y * s.x;
@@ -380,7 +380,7 @@
   }
 
   function buildPlanarSegments() {
-    const eps = 16;
+    const eps = 12;
     const rawPtsByWall = state.walls.map(w => [
       { x: w.x1, y: w.y1, t: 0 },
       { x: w.x2, y: w.y2, t: 1 }
@@ -607,7 +607,12 @@
         name: `Raum ${idx + 1}`,
         poly: cell.poly,
         areaM2: cell.areaM2,
-      
+        perimCm,
+        cx,
+        cy
+      };
+    });
+  }
 
   perimCm,
         cx,
@@ -717,6 +722,7 @@
   }
 
   function updateMetrics() {
+    drawFloorUnderlay();
 
     const rooms = findAllClosedRooms();
     document.getElementById("roomCountInfo").textContent =
@@ -2226,7 +2232,9 @@
 
       const list = getSavedProjects();
       const idx = list.findIndex(p => p.id === state.id);
-      const rooms = findAllClosedRooms();
+      drawFloorUnderlay();
+
+    const rooms = findAllClosedRooms();
       const totalArea = rooms.reduce((s, r) => s + r.areaM2, 0).toFixed(2).replace(".", ",");
 
       syncStateToActiveFloor();
