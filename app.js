@@ -1,12 +1,12 @@
 /**
  * Aufmaß & Grundriss Planer
- * Version: v018-Gemini
+ * Version: v019-Gemini
  * Erstellt mit Gemini
  * Fixes: Syntaxfehler in segmentIntersectWithTol & findAllClosedRooms behoben,
  *        dynamische Geschosse (UG, EG, 1. OG, 2. OG ...) + sicheres ID-Löschen.
  */
 (() => {
-  const APP_VERSION = "v018-Gemini";
+  const APP_VERSION = "v019-Gemini";
   const SNAP_STEP = 10;
   const GRID_MAJOR = 100;
   const GRID_MINOR = 50;
@@ -194,6 +194,12 @@
     const neighbor = entries[idx + 1] || entries[idx - 1];
     return neighbor ? neighbor[1] : null;
   }
+
+  // Lesezugriff für verlegung.js
+  window.__planer = {
+    floor: () => state.floors[activeFloorId].label,
+    rooms: () => findAllClosedRooms().map(r => { const m = ensureRoomMeta(r); return { poly: r.poly, name: m.name || r.name, sockelCm: getRoomSkirtingCm(r), key: activeFloorId + ":" + r.poly.map(p => p.k).sort().join("|") }; })
+  };
 
   function init() {
     loadAutosaveIfExists();
