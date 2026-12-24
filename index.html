@@ -1,408 +1,225 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="de">
 <head>
-  <meta charset="UTF-8" />
+  <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#1e293b" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <title>Aufmaß & Grundriss Planer (v012-Gemini)</title>
-  <link rel="manifest" href="manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="icon.svg" />
-  <link rel="apple-touch-icon" href="icon.svg" />
+  <title>Aufmaß &amp; Grundriss Planer v014-Gemini</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <div class="app-icon-badge">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2">
-          <path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6"/>
-        </svg>
-      </div>
-      <div class="project-title-wrap">
-        <div class="title-badge-row">
-          <input type="text" id="projectName" value="Baustelle / Raum 1" aria-label="Projektname" />
-          <span class="version-pill">v012-Gemini</span>
-          <div class="floor-switch-group" role="group" aria-label="Geschoss wählen">
-            <button type="button" class="floor-tab active" data-floor="eg" id="btnFloorEG" title="Erdgeschoss bearbeiten">EG</button>
-            <button type="button" class="floor-tab" data-floor="og1" id="btnFloorOG1" title="1. Stock bearbeiten">1. OG</button>
-          </div>
-          <button type="button" class="underlay-toggle-btn active" id="btnToggleUnderlay" title="Anderes Geschoss in Hellgrau als Unterlage ein-/ausblenden">👻 EG/OG</button>
-        </div>
-        <span class="subtitle" id="scaleInfo">Wandstärke: <strong id="headerWallThick">25 cm</strong> · <span id="roomCountInfo">0 Räume</span></span>
-      </div>
+  <header class="app-header">
+    <div class="header-left">
+      <input id="projectName" type="text" value="Baustelle / Raum 1" aria-label="Projektname" />
+      <span id="headerWallThick" class="badge">25 cm</span>
     </div>
-
-    <div class="top-actions">
-      <button class="icon-btn" id="btnBvhSettings" title="BVH &amp; Baustellen-Daten">🏗️</button>
-      <button class="icon-btn" id="btnRoomsMaterial" title="Räume beschriften, Sockelleiste &amp; Material">🏠</button>
-      <button class="icon-btn" id="btnWallSettings" title="Standard-Wandstärke">🧱</button>
-      <button class="icon-btn" id="btnUndo" title="Rückgängig">↶</button>
-      <button class="icon-btn" id="btnClear" title="Alles löschen">🗑️</button>
-      <button class="icon-btn primary" id="btnProjects" title="Projekte speichern, laden & Export">💾</button>
+    <div class="header-right">
+      <button id="btnBvhSettings" type="button" class="icon-btn" title="BVH">BVH</button>
+      <button id="btnRoomsMaterial" type="button" class="icon-btn" title="Räume &amp; Material">Räume</button>
+      <button id="btnWallSettings" type="button" class="icon-btn" title="Wandstärke">Wand</button>
+      <button id="btnProjects" type="button" class="icon-btn" title="Projekte">📂</button>
     </div>
   </header>
 
-  <!-- Live-Messwerte Leiste -->
-  <section class="metrics-bar">
-    <div class="metric-card">
-      <span class="metric-label">Fläche gesamt</span>
-      <span class="metric-value" id="valArea">0,00 m²</span>
-    </div>
-    <div class="metric-card">
-      <span class="metric-label">Umfang gesamt</span>
-      <span class="metric-value" id="valPerimeter">0,00 lfm</span>
-    </div>
-    <div class="metric-card accent">
-      <span class="metric-label">Sockelleisten (-Türen)</span>
-      <span class="metric-value" id="valSkirting">0,00 lfm</span>
-    </div>
-  </section>
+  <nav class="floor-bar" aria-label="Geschosse">
+    <button type="button" class="floor-add-btn" data-add-floor="ug">+ UG</button>
+    <div id="floorTabs" class="floor-tabs"></div>
+    <button type="button" class="floor-add-btn" data-add-floor="og">+ OG</button>
+    <button id="btnToggleUnderlay" type="button" class="floor-underlay-btn active" title="Nachbargeschoss als Unterlage">Unterlage</button>
+  </nav>
 
-  <!-- Zeichenfläche -->
-  <main class="canvas-wrapper" id="canvasWrapper">
+  <div class="toolbar">
+    <button type="button" class="tool-btn active" data-tool="wall">🧱 Wand</button>
+    <button type="button" class="tool-btn" data-tool="door">🚪 Tür</button>
+    <button type="button" class="tool-btn" data-tool="window">🪟 Fenster</button>
+    <button type="button" class="tool-btn" data-tool="note">📝 Notiz</button>
+    <button type="button" class="tool-btn" data-tool="select">👆 Auswahl</button>
+    <button type="button" class="tool-btn" data-tool="pattern">▦ Muster</button>
+    <button id="btnUndo" type="button" class="tool-action">↶</button>
+    <button id="btnClear" type="button" class="tool-action danger">🗑</button>
+  </div>
+
+  <div id="selectionBar" class="selection-bar hidden">
+    <span id="selectionLabel">Auswahl</span>
+    <div class="selection-actions">
+      <button id="btnTypeMenu" type="button">Typ</button>
+      <button id="btnEditLength" type="button">📏 Länge</button>
+      <button id="btnEditThickness" type="button">↔ Stärke</button>
+      <button id="btnFlipElement" type="button">⇄ Anschlag</button>
+      <button id="btnToggleDeduct" type="button">✅ Sockel-Abzug</button>
+      <button id="btnDeleteSelected" type="button" class="danger">✕ Löschen</button>
+    </div>
+  </div>
+
+  <main id="canvasWrapper" class="canvas-wrapper">
     <canvas id="planCanvas"></canvas>
-
-    <!-- Zoom, Rasterfang & Maße-Toggle Controls -->
-    <div class="floating-controls">
-      <button class="fab-mini" id="btnZoomIn" title="Hineinzoomen">+</button>
-      <button class="fab-mini" id="btnZoomOut" title="Herauszoomen">−</button>
-      <button class="fab-mini" id="btnResetView" title="Zentrieren">⌖</button>
-      <button class="fab-mini toggle-active" id="btnSnap" title="Rasterfang (10 cm)">🧲</button>
-      <button class="fab-mini toggle-active" id="btnToggleDims" title="Wandmaße ein/ausblenden">📏</button>
-    </div>
-
-    <!-- Kontext-Aktion für ausgewähltes Element -->
-    <div class="selection-bar hidden" id="selectionBar">
-      <span id="selectionLabel">Element ausgewählt</span>
-      <div class="selection-btns">
-        <button id="btnTypeMenu">🏷️ Typ</button>
-        <button id="btnEditLength">📏 Maß</button>
-        <button id="btnEditThickness">🧱 Stärke</button>
-        <button id="btnFlipElement">🔄 Anschlag</button>
-        <button id="btnToggleDeduct">➖ Sockel-Abzug</button>
-        <button id="btnDeleteSelected" class="danger">✕</button>
-      </div>
+    <div class="zoom-controls">
+      <button id="btnZoomIn" type="button">+</button>
+      <button id="btnZoomOut" type="button">−</button>
+      <button id="btnResetView" type="button">⌖</button>
+      <button id="btnSnap" type="button" class="toggle-active">Raster</button>
+      <button id="btnToggleDims" type="button" class="toggle-active">Maße</button>
     </div>
   </main>
 
-  <!-- Kompakte Werkzeugleiste unten -->
-  <footer class="toolbar">
-    <div class="tool-grid">
-      <button class="tool-btn active" data-tool="wall">
-        <span class="tool-ico">✏️</span>
-        <span class="tool-txt">Wand</span>
-      </button>
-      <button class="tool-btn" data-tool="door">
-        <span class="tool-ico">🚪</span>
-        <span class="tool-txt">Tür</span>
-      </button>
-      <button class="tool-btn" data-tool="window">
-        <span class="tool-ico">🪟</span>
-        <span class="tool-txt">Fenster</span>
-      </button>
-      <button class="tool-btn" data-tool="pattern">
-        <span class="tool-ico">🪵</span>
-        <span class="tool-txt">Verlegung</span>
-      </button>
-      <button class="tool-btn" data-tool="note">
-        <span class="tool-ico">📝</span>
-        <span class="tool-txt">Notiz</span>
-      </button>
-      <button class="tool-btn" data-tool="select">
-        <span class="tool-ico">👆</span>
-        <span class="tool-txt">Auswahl</span>
-      </button>
-    </div>
+  <footer class="metrics-bar">
+    <span id="roomCountInfo">0 Räume</span>
+    <span>Fläche: <strong id="valArea">0,00 m²</strong></span>
+    <span>Umfang: <strong id="valPerimeter">0,00 lfm</strong></span>
+    <span>Sockel: <strong id="valSkirting">0,00 lfm</strong></span>
   </footer>
 
-  <!-- Modal: Wandlänge / Öffnungsbreite / Wandstärke exakt eingeben -->
-  <div class="modal-backdrop hidden" id="lengthModal">
+  <!-- Modals -->
+  <div id="lengthModal" class="modal hidden">
     <div class="modal-card">
-      <h3 id="lengthModalTitle">Maß anpassen</h3>
-      <p class="modal-hint" id="lengthModalHint">Maß in Zentimetern (cm) eingeben:</p>
-      <div class="input-row">
-        <input type="number" id="inputCm" inputmode="decimal" step="1" min="5" max="5000" />
-        <span class="unit-tag">cm</span>
-      </div>
-      <div class="quick-presets" id="quickPresets"></div>
+      <h3 id="lengthModalTitle">Maß festlegen</h3>
+      <p id="lengthModalHint" class="modal-hint"></p>
+      <input id="inputCm" type="number" inputmode="decimal" />
+      <div id="quickPresets" class="quick-presets"></div>
       <div class="modal-actions">
-        <button class="btn-secondary" id="btnCancelLength">Abbrechen</button>
-        <button class="btn-primary" id="btnSaveLength">Übernehmen</button>
+        <button id="btnCancelLength" type="button">Abbrechen</button>
+        <button id="btnSaveLength" type="button" class="primary">Speichern</button>
       </div>
     </div>
   </div>
 
-  <!-- Modal: Typ-Auswahl für Wände (Wand / Trennwand) sowie Türen & Fenster -->
-  <div class="modal-backdrop hidden" id="typeModal">
+  <div id="typeModal" class="modal hidden">
     <div class="modal-card">
       <h3 id="typeModalTitle">Typ wählen</h3>
-      <p class="modal-hint" id="typeModalHint">Ausführung und Standardbreite festlegen:</p>
-      <div class="pattern-options" id="typeOptionsList"></div>
+      <p id="typeModalHint" class="modal-hint"></p>
+      <div id="typeOptionsList" class="pattern-list"></div>
       <div class="modal-actions">
-        <button class="btn-secondary" id="btnCloseTypeModal">Schließen</button>
+        <button id="btnCloseTypeModal" type="button">Schließen</button>
       </div>
     </div>
   </div>
 
-  <!-- Modal: Verlegerichtung & Muster -->
-  <div class="modal-backdrop hidden" id="patternModal">
+  <div id="patternModal" class="modal hidden">
     <div class="modal-card">
-      <h3>Verlegerichtung & Muster</h3>
-      <div class="pattern-options">
-        <button class="pattern-opt" data-pattern="none">Keine Anzeige</button>
-        <button class="pattern-opt" data-pattern="plank-0">Dielen / Schiffsboden (0° Waagerecht)</button>
-        <button class="pattern-opt" data-pattern="plank-90">Dielen / Schiffsboden (90° Senkrecht)</button>
-        <button class="pattern-opt" data-pattern="plank-45">Diagonal (45°)</button>
-        <button class="pattern-opt" data-pattern="herringbone">Fischgrät (Herringbone)</button>
+      <h3>Verlegemuster</h3>
+      <div class="pattern-list">
+        <button type="button" class="pattern-opt" data-pattern="none">Kein Muster</button>
+        <button type="button" class="pattern-opt" data-pattern="plank-0">Dielen 0° (waagerecht)</button>
+        <button type="button" class="pattern-opt" data-pattern="plank-90">Dielen 90° (senkrecht)</button>
+        <button type="button" class="pattern-opt" data-pattern="plank-45">Dielen 45° (diagonal)</button>
+        <button type="button" class="pattern-opt" data-pattern="herringbone">Fischgrät</button>
       </div>
       <div class="modal-actions">
-        <button class="btn-secondary" id="btnClosePattern">Schließen</button>
+        <button id="btnClosePattern" type="button">Schließen</button>
       </div>
     </div>
   </div>
 
-  <!-- Modal: Notiz hinzufügen -->
-  <div class="modal-backdrop hidden" id="noteModal">
+  <div id="noteModal" class="modal hidden">
     <div class="modal-card">
-      <h3>Raum-Notiz / Baustellenhinweis</h3>
-      <input type="text" id="inputNoteText" placeholder="z. B. Eiche Natur geölt, Untergrund schleifen..." maxlength="60" />
+      <h3>Notiz hinzufügen</h3>
+      <input id="inputNoteText" type="text" placeholder="z. B. Untergrund schleifen" />
       <div class="modal-actions">
-        <button class="btn-secondary" id="btnCancelNote">Abbrechen</button>
-        <button class="btn-primary" id="btnSaveNote">Platzieren</button>
+        <button id="btnCancelNote" type="button">Abbrechen</button>
+        <button id="btnSaveNote" type="button" class="primary">Speichern</button>
       </div>
     </div>
   </div>
 
-  <!-- Modal: Speichern, Laden & Export -->
-  <div class="modal-backdrop hidden" id="projectsModal">
-    <div class="modal-card modal-large">
-      <h3>Projekte speichern & verwalten <span class="version-pill">v012-Gemini</span>
-          <div class="floor-switch-group" role="group" aria-label="Geschoss wählen">
-            <button type="button" class="floor-tab active" data-floor="eg" id="btnFloorEG" title="Erdgeschoss bearbeiten">EG</button>
-            <button type="button" class="floor-tab" data-floor="og1" id="btnFloorOG1" title="1. Stock bearbeiten">1. OG</button>
-          </div></h3>
-
-      <div class="save-current-box">
-        <input type="text" id="saveProjectNameInput" placeholder="Projektname zum Speichern..." maxlength="60" />
-        <button class="btn-primary small" id="btnSaveLocal">💾 Speichern</button>
-      </div>
-
-      <div class="export-grid">
-        <button class="export-btn" id="btnExportPNG">
-          <span>🖼️</span> Als Bild (PNG)
-        </button>
-        <button class="export-btn" id="btnPrintPDF">
-          <span>📄</span> Drucken / PDF
-        </button>
-        <button class="export-btn" id="btnExportJSON">
-          <span>📦</span> Backup (JSON)
-        </button>
-        <button class="btn-secondary small" id="btnNewProject">
-          <span>+</span> Neues Projekt
-        </button>
-      </div>
-
-      <div class="import-row">
-        <label class="file-upload-btn">
-          📂 JSON-Backup laden
-          <input type="file" id="inputImportJSON" accept=".json,application/json" hidden />
-        </label>
-      </div>
-
-      <h4 class="list-heading">Gespeicherte Projekte</h4>
-      <div class="saved-list" id="savedProjectsList"></div>
-
+  <div id="bvhModal" class="modal hidden">
+    <div class="modal-card">
+      <h3>BVH / Baustelle</h3>
+      <select id="bvhPresetSelect">
+        <option value="BVH-2026-01|Trendfloor Baustelle">BVH-2026-01 (Trendfloor)</option>
+        <option value="custom|Eigene BVH-Nummer">Eigene BVH-Nummer</option>
+      </select>
+      <input id="inputBvhCode" type="text" placeholder="BVH-Code" />
+      <input id="inputBvhClient" type="text" placeholder="Kunde / Bauvorhaben" />
+      <input id="inputBvhProjectTitle" type="text" placeholder="Projektname" />
       <div class="modal-actions">
-        <button class="btn-secondary" id="btnCloseProjects">Schließen</button>
+        <button id="btnCloseBvhModal" type="button">Abbrechen</button>
+        <button id="btnSaveBvhModal" type="button" class="primary">Speichern</button>
       </div>
     </div>
   </div>
 
-  
-  <!-- Modal: BVH & Baustellen-Daten (v012-Gemini) -->
-  <div class="modal-backdrop hidden" id="bvhModal">
-    <div class="modal-card modal-large">
-      <h3>BVH &amp; Baustellen-Daten <span class="version-pill">v012-Gemini</span>
-          <div class="floor-switch-group" role="group" aria-label="Geschoss wählen">
-            <button type="button" class="floor-tab active" data-floor="eg" id="btnFloorEG" title="Erdgeschoss bearbeiten">EG</button>
-            <button type="button" class="floor-tab" data-floor="og1" id="btnFloorOG1" title="1. Stock bearbeiten">1. OG</button>
-          </div></h3>
-      <p class="modal-hint">Bauvorhaben (BVH), Objektbezeichnung und Auftraggeber für Projekt &amp; Druck/Export festlegen:</p>
-      <div class="room-form-scroll">
-        <div class="form-row-2">
-          <label class="field-box full">
-            <span>BVH-Auswahl (Vorlage)</span>
-            <select id="bvhPresetSelect">
-              <option value="BVH-2026-01|Wohnung Muster">BVH-2026-01 · Wohnung Muster</option>
-              <option value="BVH-2026-02|Bürogebäude Nord">BVH-2026-02 · Bürogebäude Nord</option>
-              <option value="BVH-2026-03|Einfamilienhaus Süd">BVH-2026-03 · Einfamilienhaus Süd</option>
-              <option value="custom|Eigene BVH-Nummer">Eigene BVH-Nummer...</option>
-            </select>
-          </label>
-          <label class="field-box">
-            <span>BVH-Nummer / Code</span>
-            <input type="text" id="inputBvhCode" placeholder="z. B. BVH-2026-01" maxlength="30" />
-          </label>
-          <label class="field-box">
-            <span>Auftraggeber / Bauherr</span>
-            <input type="text" id="inputBvhClient" placeholder="z. B. Trendfloor Baustelle" maxlength="50" />
-          </label>
-          <label class="field-box full">
-            <span>Projekt- / Objektbezeichnung</span>
-            <input type="text" id="inputBvhProjectTitle" placeholder="z. B. Wohnung Muster" maxlength="60" />
-          </label>
-        </div>
+  <div id="roomsModal" class="modal hidden">
+    <div class="modal-card">
+      <h3>Räume &amp; Material</h3>
+      <select id="roomSelectDropdown"></select>
+      <input id="inputRoomName" type="text" placeholder="Raumname" />
+      <div class="room-stats">
+        <span>Fläche: <strong id="roomStatArea">-</strong></span>
+        <span>Umfang: <strong id="roomStatPerim">-</strong></span>
+        <span>Sockel: <strong id="roomStatSkirting">-</strong></span>
       </div>
-      <div class="modal-actions" style="margin-top:10px;">
-        <button class="btn-secondary" id="btnCloseBvhModal">Abbrechen</button>
-        <button class="btn-primary" id="btnSaveBvhModal">Übernehmen</button>
+      <select id="inputRoomFillStyle">
+        <option value="auto">Farbe: Automatisch</option>
+        <option value="wood">Holz / Parkett</option>
+        <option value="tile">Fliese</option>
+        <option value="vinyl">Vinyl</option>
+        <option value="carpet">Teppich</option>
+      </select>
+      <select id="inputRoomPattern">
+        <option value="inherit">Muster: Vom Geschoss</option>
+        <option value="none">Kein Muster</option>
+        <option value="plank-0">Dielen 0°</option>
+        <option value="plank-90">Dielen 90°</option>
+        <option value="plank-45">Dielen 45°</option>
+        <option value="herringbone">Fischgrät</option>
+      </select>
+      <select id="inputMatCategory">
+        <option value="none">Kein Belag</option>
+        <option value="parkett">Parkett</option>
+        <option value="vinylboden">Vinylboden</option>
+        <option value="teppich">Teppich</option>
+        <option value="linoleum">Linoleum</option>
+        <option value="v100_spanplatte">V100-Spanplatte</option>
+        <option value="sonstiges">Sonstiges</option>
+      </select>
+      <select id="inputMatManufacturer">
+        <option value="Tarkett">Tarkett</option>
+        <option value="Gerflor">Gerflor</option>
+        <option value="Inko">Inko</option>
+        <option value="Weitzer">Weitzer</option>
+        <option value="custom">Sonstiger Hersteller</option>
+      </select>
+      <div id="customManufacturerBox" class="hidden">
+        <input id="inputMatManufacturerCustom" type="text" placeholder="Herstellername" />
+      </div>
+      <input id="inputMatModel" type="text" placeholder="Modell / Dekor" />
+      <div class="grid-3">
+        <input id="inputMatLength" type="number" placeholder="Länge mm" />
+        <input id="inputMatWidth" type="number" placeholder="Breite mm" />
+        <input id="inputMatThickness" type="number" placeholder="Dicke mm" />
+      </div>
+      <div class="grid-2">
+        <input id="inputMatWaste" type="number" value="10" placeholder="Verschnitt %" />
+        <select id="inputMatPattern">
+          <option value="englisch_parallel">Englisch parallel</option>
+          <option value="wilder_verband">Wilder Verband</option>
+          <option value="fischgraet">Fischgrät</option>
+        </select>
+      </div>
+      <p id="roomMatCalcSummary" class="modal-hint"></p>
+      <div class="modal-actions">
+        <button id="btnRotateRoomLabel" type="button">Label ↻</button>
+        <button id="btnResetRoomLabel" type="button">Reset</button>
+        <button id="btnCloseRoomsModal" type="button">Abbrechen</button>
+        <button id="btnSaveRoomDetails" type="button" class="primary">Speichern</button>
       </div>
     </div>
   </div>
 
-  <!-- Modal: Räume beschriften, Sockelleiste (m1) & Bodenbelag/Platte (v012-Gemini) -->
-  <div class="modal-backdrop hidden" id="roomsModal">
-    <div class="modal-card modal-large">
-      <h3>Räume, Sockelleiste &amp; Material <span class="version-pill">v012-Gemini</span>
-          <div class="floor-switch-group" role="group" aria-label="Geschoss wählen">
-            <button type="button" class="floor-tab active" data-floor="eg" id="btnFloorEG" title="Erdgeschoss bearbeiten">EG</button>
-            <button type="button" class="floor-tab" data-floor="og1" id="btnFloorOG1" title="1. Stock bearbeiten">1. OG</button>
-          </div></h3>
-      <p class="modal-hint" id="roomsModalHint">Raum wählen, beschriften, Sockelleiste (m¹) prüfen und Bodenbelag/Platte hinterlegen:</p>
-
-      <div class="room-selector-row">
-        <select id="roomSelectDropdown" aria-label="Raum wählen"></select>
-        <button type="button" class="btn-secondary small" id="btnRotateRoomLabel" title="Label im Plan drehen">🔄 Drehen</button>
-        <button type="button" class="btn-secondary small" id="btnResetRoomLabel" title="Label zentrieren">⌖ Mitte</button>
+  <div id="projectsModal" class="modal hidden">
+    <div class="modal-card">
+      <h3>Projekte &amp; Export</h3>
+      <input id="saveProjectNameInput" type="text" placeholder="Projektname" />
+      <div class="modal-actions wrap">
+        <button id="btnSaveLocal" type="button" class="primary">Speichern</button>
+        <button id="btnNewProject" type="button">Neu</button>
+        <button id="btnExportPNG" type="button">PNG</button>
+        <button id="btnPrintPDF" type="button">Drucken/PDF</button>
+        <button id="btnExportJSON" type="button">JSON Export</button>
+        <label class="file-btn">JSON Import <input id="inputImportJSON" type="file" accept=".json" hidden /></label>
       </div>
-
-      <div class="room-form-scroll" id="roomFormBody">
-        <div class="form-row-2">
-          <label class="field-box full">
-            <span>Raumbezeichnung (erscheint direkt im Grundriss)</span>
-            <input type="text" id="inputRoomName" placeholder="z. B. Wohnzimmer, Flur, Bad, WC, Küche..." maxlength="40" />
-          </label>
-        </div>
-
-        <div class="room-stats-grid">
-          <div class="r-stat">
-            <small>Fläche</small>
-            <strong id="roomStatArea">0,00 m²</strong>
-          </div>
-          <div class="r-stat">
-            <small>Raumumfang</small>
-            <strong id="roomStatPerim">0,00 lfm</strong>
-          </div>
-          <div class="r-stat accent">
-            <small>Sockelleiste (m¹)</small>
-            <strong id="roomStatSkirting">0,00 lfm</strong>
-          </div>
-        </div>
-
-        <h4 class="list-heading" style="margin-top:10px;">Bodenbelag / Platte verlegen (1 Schicht)</h4>
-        <div class="form-row-2">
-          <label class="field-box">
-            <span>Belag / Materialart</span>
-            <select id="inputMatCategory">
-              <option value="none">Kein Belag gewählt</option>
-              <option value="parkett">Parkett</option>
-              <option value="vinylboden">Vinylboden</option>
-              <option value="teppich">Teppich</option>
-              <option value="linoleum">Linoleum</option>
-              <option value="v100_spanplatte">V100-Spanplatten</option>
-              <option value="sonstiges">Sonstiges</option>
-            </select>
-          </label>
-
-          <label class="field-box">
-            <span>Hersteller</span>
-            <select id="inputMatManufacturer">
-              <option value="Tarkett">Tarkett</option>
-              <option value="Gerflor">Gerflor</option>
-              <option value="Inko">Inko</option>
-              <option value="Weitzer">Weitzer</option>
-              <option value="custom">Eigener Hersteller...</option>
-            </select>
-          </label>
-
-          <label class="field-box full hidden" id="customManufacturerBox">
-            <span>Hersteller (Freitext)</span>
-            <input type="text" id="inputMatManufacturerCustom" placeholder="Hersteller eingeben..." maxlength="40" />
-          </label>
-
-          <label class="field-box full">
-            <span>Modell / Artikelbezeichnung</span>
-            <input type="text" id="inputMatModel" placeholder="z. B. Eiche Natur, iQ Granit, DLW..." maxlength="50" />
-          </label>
-
-          <label class="field-box">
-            <span>Länge (mm)</span>
-            <input type="number" id="inputMatLength" inputmode="decimal" min="0" step="1" placeholder="z. B. 2200" />
-          </label>
-
-          <label class="field-box">
-            <span>Breite (mm)</span>
-            <input type="number" id="inputMatWidth" inputmode="decimal" min="0" step="1" placeholder="z. B. 195" />
-          </label>
-
-          <label class="field-box">
-            <span>Stärke (mm)</span>
-            <input type="number" id="inputMatThickness" inputmode="decimal" min="0" step="0.1" placeholder="z. B. 14" />
-          </label>
-
-          <label class="field-box">
-            <span>Verschnitt (%)</span>
-            <input type="number" id="inputMatWaste" inputmode="decimal" min="0" max="50" step="1" value="10" />
-          </label>
-
-          <label class="field-box full">
-            <span>Verlegeart / Muster</span>
-            <select id="inputMatPattern">
-              <option value="englisch_parallel">Englisch parallel</option>
-              <option value="fischgraet">Fischgrät</option>
-              <option value="caromuster">Caromuster</option>
-              <option value="bahnenware">Bahnenware</option>
-              <option value="plattenstoss">Plattenstoß (V100 / Verlegeplatten)</option>
-            </select>
-          </label>
-        </div>
-
-        
-        <h4 class="list-heading" style="margin-top:10px;">Darstellung &amp; Verlegemuster nur für diesen Raum</h4>
-        <div class="form-row-2">
-          <label class="field-box">
-            <span>Raumfarbe / Belagsoptik</span>
-            <select id="inputRoomFillStyle">
-              <option value="auto">Automatisch (wie bisher)</option>
-              <option value="wood">Holz / Parkett (warm)</option>
-              <option value="tile">Fliesen / Bad &amp; WC (hellblau/grau)</option>
-              <option value="vinyl">Vinyl / Linoleum (neutral)</option>
-              <option value="carpet">Teppich (sanft)</option>
-            </select>
-          </label>
-          <label class="field-box">
-            <span>Muster im Raum</span>
-            <select id="inputRoomPattern">
-              <option value="inherit">Wie globaler Plan</option>
-              <option value="none">Kein Muster</option>
-              <option value="plank-0">Dielen 0° (Waagerecht)</option>
-              <option value="plank-90">Dielen 90° (Senkrecht)</option>
-              <option value="plank-45">Diagonal (45°)</option>
-              <option value="herringbone">Fischgrät</option>
-            </select>
-          </label>
-        </div>
-
-        <div class="mat-summary-box" id="roomMatCalcSummary">
-          Materialbedarf inkl. Verschnitt: <strong>0,00 m²</strong>
-        </div>
-      </div>
-
-      <div class="modal-actions" style="margin-top:10px;">
-        <button class="btn-secondary" id="btnCloseRoomsModal">Schließen</button>
-        <button class="btn-primary" id="btnSaveRoomDetails">Übernehmen</button>
+      <div id="savedProjectsList" class="saved-list"></div>
+      <div class="modal-actions">
+        <button id="btnCloseProjects" type="button">Schließen</button>
       </div>
     </div>
   </div>
