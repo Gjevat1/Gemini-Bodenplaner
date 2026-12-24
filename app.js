@@ -1,12 +1,12 @@
 /**
  * Aufmaß & Grundriss Planer
- * Version: v019-Gemini
+ * Version: v020-Gemini
  * Erstellt mit Gemini
  * Fixes: Syntaxfehler in segmentIntersectWithTol & findAllClosedRooms behoben,
  *        dynamische Geschosse (UG, EG, 1. OG, 2. OG ...) + sicheres ID-Löschen.
  */
 (() => {
-  const APP_VERSION = "v019-Gemini";
+  const APP_VERSION = "v020-Gemini";
   const SNAP_STEP = 10;
   const GRID_MAJOR = 100;
   const GRID_MINOR = 50;
@@ -195,10 +195,52 @@
     return neighbor ? neighbor[1] : null;
   }
 
-  // Lesezugriff für verlegung.js
+  // Belagarten und Zugriff für verlegung.js / boden.js
+  const BELAEGE = {
+    parkett: { label: "Parkett", rgb: "217,119,6", muster: "plank-0" },
+    laminat: { label: "Laminat", rgb: "202,138,4", muster: "plank-0" },
+    vinyl: { label: "Vinylboden", rgb: "22,163,74", muster: "none" },
+    fliesen: { label: "Fliesen", rgb: "14,165,233", muster: "grid" },
+    teppich: { label: "Teppich", rgb: "139,92,246", muster: "none" }
+  };
+  let selectedRoomKey = null;
+  const roomKey = r => activeFloorId + ":" + r.poly.map(p => p.k).sort().join("|");
+  function roomInfo(r) {
+    const m = ensureRoomMeta(r), f = activeFloorId;
+    return { poly: r.poly, areaM2: r.areaM2, name: m.name || r.name, sockelCm: getRoomSkirtingCm(r), key: roomKey(r), floor: state.floors[f].label,
+      belag: (m.belag && m.belag[f]) || "", mitSockel: !(m.ohneSockel && m.ohneSockel[f]) };
+  }
   window.__planer = {
+    belaege: BELAEGE,
     floor: () => state.floors[activeFloorId].label,
-    rooms: () => findAllClosedRooms().map(r => { const m = ensureRoomMeta(r); return { poly: r.poly, name: m.name || r.name, sockelCm: getRoomSkirtingCm(r), key: activeFloorId + ":" + r.poly.map(p => p.k).sort().join("|") }; })
+    rooms: () => findAllClosedRooms().map(roomInfo),
+    allRooms() {
+      syncStateToActiveFloor();
+      const keep = activeFloorId, walls = state.walls, openings = state.openings, out = [];
+      for (const [id, fl] of Object.entries(state.floors)) {
+        activeFloorId = id; state.walls = fl.walls || []; state.openings = fl.openings || [];
+        out.push(...findAllClosedRooms().map(roomInfo));
+      }
+      activeFloorId = keep; state.walls = walls; state.openings = openings;
+      return out;
+    },
+    select(key) { selectedRoomKey = key; render(); },
+    set(key, field, value) {
+      const r = findAllClosedRooms().find(x => roomKey(x) === key);
+      if (!r) return;
+      const m = ensureRoomMeta(r);
+      if (field === "name") m.name = value || `Raum ${r.index}`;
+      if (field === "belag") (m.belag || (m.belag = {}))[activeFloorId] = value;
+      if (field === "sockel") (m.ohneSockel || (m.ohneSockel = {}))[activeFloorId] = !value;
+      render(); saveAutosave();
+    },
+    tap(sx, sy) {
+      if (currentTool !== "select") return null;
+      const p = screenToWorld(sx, sy);
+      if (findElementAt(p.x, p.y)) return { element: true };
+      const r = findAllClosedRooms().find(x => isPointInPolygon(p.x, p.y, x.poly));
+      return { room: r ? roomInfo(r) : null };
+    }
   };
 
   function init() {
@@ -626,17 +668,23 @@
     for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
     ctx.closePath();
     const rMeta = ensureRoomMeta(room);
-    const effPattern = (rMeta.pattern && rMeta.pattern !== "inherit") ? rMeta.pattern : state.pattern;
+    const belag = BELAEGE[rMeta.belag && rMeta.belag[activeFloorId]];
+    const selected = selectedRoomKey === roomKey(room);
+    const effPattern = belag ? belag.muster : (rMeta.pattern && rMeta.pattern !== "inherit") ? rMeta.pattern : state.pattern;
     const fillPresets = { wood: "rgba(217,119,6,0.14)", tile: "rgba(14,165,233,0.14)", vinyl: "rgba(100,116,139,0.14)", carpet: "rgba(139,92,246,0.13)" };
     const palette = ["rgba(56,189,248,0.09)", "rgba(249,115,22,0.09)", "rgba(16,185,129,0.09)", "rgba(139,92,246,0.09)"];
     ctx.fillStyle = fillPresets[rMeta.fillStyle] || (effPattern !== "none" ? "rgba(217,119,6,0.10)" : palette[(room.index - 1) % palette.length]);
+    if (belag) ctx.fillStyle = `rgba(${belag.rgb},${selected ? 0.38 : 0.18})`;
+    else if (selected) ctx.fillStyle = "rgba(249,115,22,0.30)";
     ctx.fill();
+    if (selected) { ctx.strokeStyle = "#f97316"; ctx.lineWidth = 4 / view.scale; ctx.stroke(); }
     if (effPattern !== "none") {
       ctx.clip();
       const xs = poly.map(p => p.x), ys = poly.map(p => p.y);
       const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
       ctx.strokeStyle = "rgba(180,83,9,0.30)"; ctx.lineWidth = 1.1 / view.scale;
-      if (effPattern === "plank-0") for (let y = minY; y <= maxY; y += 20) { ctx.beginPath(); ctx.moveTo(minX, y); ctx.lineTo(maxX, y); ctx.stroke(); }
+      if (effPattern === "grid") { for (let y = minY; y <= maxY; y += 40) { ctx.beginPath(); ctx.moveTo(minX, y); ctx.lineTo(maxX, y); ctx.stroke(); } for (let x = minX; x <= maxX; x += 40) { ctx.beginPath(); ctx.moveTo(x, minY); ctx.lineTo(x, maxY); ctx.stroke(); } }
+      else if (effPattern === "plank-0") for (let y = minY; y <= maxY; y += 20) { ctx.beginPath(); ctx.moveTo(minX, y); ctx.lineTo(maxX, y); ctx.stroke(); }
       else if (effPattern === "plank-90") for (let x = minX; x <= maxX; x += 20) { ctx.beginPath(); ctx.moveTo(x, minY); ctx.lineTo(x, maxY); ctx.stroke(); }
       else if (effPattern === "plank-45") { const span = (maxX - minX) + (maxY - minY); for (let d = -span; d <= span; d += 25) { ctx.beginPath(); ctx.moveTo(minX + d, minY); ctx.lineTo(minX + d - (maxY - minY), maxY); ctx.stroke(); } }
       else if (effPattern === "herringbone") { const sz = 28; for (let y = minY - sz * 2; y <= maxY + sz * 2; y += sz) for (let x = minX - sz * 2; x <= maxX + sz * 2; x += sz * 2) { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + sz, y - sz); ctx.lineTo(x + sz * 2, y); ctx.stroke(); } }
@@ -649,6 +697,7 @@
     ctx.font = `700 ${Math.max(10.5, 11.5 / view.scale)}px sans-serif`;
     drawCleanHaloText((rMeta.name || name).trim(), 0, -15 / view.scale, "#475569", 3.5 / view.scale);
     ctx.font = `800 ${Math.max(11.5, 13 / view.scale)}px sans-serif`;
+    if (belag) { ctx.save(); ctx.font = `600 ${Math.max(9.5, 10.5 / view.scale)}px sans-serif`; drawCleanHaloText(belag.label, 0, 28 / view.scale, "#334155", 3.5 / view.scale); ctx.restore(); }
     drawCleanHaloText(`${areaM2.toFixed(2).replace(".", ",")} m²`, 0, 0, "#0f172a", 3.8 / view.scale);
     ctx.font = `600 ${Math.max(9.5, 10.5 / view.scale)}px sans-serif`;
     drawCleanHaloText(`Sockel: ${formatMeters(getRoomSkirtingCm(room))} m¹`, 0, 14 / view.scale, "#c2410c", 3.5 / view.scale);
