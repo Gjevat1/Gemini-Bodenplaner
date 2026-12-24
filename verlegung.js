@@ -96,6 +96,7 @@
   function fill() {
     const r = rooms[$("vlRoom").value], o = { ...DEF, ...(r && load()[r.key]) };
     for (const [id, k] of [["vlPattern", "pattern"], ["vlAngle", "angle"], ["vlLen", "len"], ["vlWid", "wid"], ["vlPack", "pack"], ["vlReserve", "reserve"], ["vlGap", "gap"]]) $(id).value = o[k];
+    if (r) $("vlAngle").value = r.richtung;
     update(false);
   }
 
@@ -158,6 +159,7 @@
   $("btnVerlegung").onclick = open;
   $("vlClose").onclick = () => $("vlPanel").classList.add("hidden");
   $("vlRoom").onchange = fill;
+  $("vlAngle").addEventListener("input", () => { const r = rooms[$("vlRoom").value]; if (!r) return; r.richtung = Number($("vlAngle").value); window.__planer.set(r.key, "richtung", r.richtung); });
   ["vlPattern", "vlAngle", "vlLen", "vlWid", "vlPack", "vlReserve", "vlGap"].forEach(id => $(id).onchange = () => update());
   $("vlIn").onclick = () => { zoom = Math.min(4, zoom * 1.4); update(false); };
   $("vlOut").onclick = () => { zoom = Math.max(1, zoom / 1.4); update(false); };

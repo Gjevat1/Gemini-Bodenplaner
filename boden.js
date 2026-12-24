@@ -27,8 +27,10 @@
     show(head(`${num(r.areaM2)} m² · Sockel ${num(r.sockelCm / 100)} lfm`) +
       `<input id="bdName" type="text" placeholder="Zimmername">
        <select id="bdBelag"><option value="">Belag wählen …</option>${Object.entries(B).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("")}</select>
+       <select id="bdRichtung"><option value="0">Richtung 0° waagerecht</option><option value="45">Richtung 45° diagonal</option><option value="90">Richtung 90° senkrecht</option><option value="135">Richtung 135° diagonal</option></select>
        <label><input id="bdSockel" type="checkbox"> Sockelleisten mitzählen</label>`);
-    $("bdName").value = r.name; $("bdBelag").value = r.belag; $("bdSockel").checked = r.mitSockel;
+    $("bdName").value = r.name; $("bdBelag").value = r.belag; $("bdSockel").checked = r.mitSockel; $("bdRichtung").value = r.richtung;
+    $("bdRichtung").onchange = e => P.set(r.key, "richtung", e.target.value);
     $("bdName").onchange = e => P.set(r.key, "name", e.target.value.trim());
     $("bdBelag").onchange = e => P.set(r.key, "belag", e.target.value);
     $("bdSockel").onchange = e => P.set(r.key, "sockel", e.target.checked);

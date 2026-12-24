@@ -1,12 +1,12 @@
 /**
  * Aufmaß & Grundriss Planer
- * Version: v021-Gemini
+ * Version: v022-Gemini
  * Erstellt mit Gemini
  * Fixes: Syntaxfehler in segmentIntersectWithTol & findAllClosedRooms behoben,
  *        dynamische Geschosse (UG, EG, 1. OG, 2. OG ...) + sicheres ID-Löschen.
  */
 (() => {
-  const APP_VERSION = "v021-Gemini";
+  const APP_VERSION = "v022-Gemini";
   const SNAP_STEP = 10;
   const GRID_MAJOR = 100;
   const GRID_MINOR = 50;
@@ -199,7 +199,7 @@
   const BELAEGE = {
     parkett: { label: "Parkett", rgb: "217,119,6", muster: "plank-0" },
     laminat: { label: "Laminat", rgb: "202,138,4", muster: "plank-0" },
-    vinyl: { label: "Vinylboden", rgb: "22,163,74", muster: "none" },
+    vinyl: { label: "Vinylboden", rgb: "22,163,74", muster: "plank-0" },
     fliesen: { label: "Fliesen", rgb: "14,165,233", muster: "grid" },
     teppich: { label: "Teppich", rgb: "139,92,246", muster: "none" }
   };
@@ -208,7 +208,7 @@
   function roomInfo(r) {
     const m = ensureRoomMeta(r), f = activeFloorId;
     return { poly: r.poly, areaM2: r.areaM2, name: m.name || r.name, sockelCm: getRoomSkirtingCm(r), key: roomKey(r), floor: state.floors[f].label,
-      belag: (m.belag && m.belag[f]) || "", mitSockel: !(m.ohneSockel && m.ohneSockel[f]) };
+      belag: (m.belag && m.belag[f]) || "", mitSockel: !(m.ohneSockel && m.ohneSockel[f]), richtung: (m.richtung && m.richtung[f]) || 0 };
   }
   window.__planer = {
     belaege: BELAEGE,
@@ -232,6 +232,7 @@
       if (field === "name") m.name = value || `Raum ${r.index}`;
       if (field === "belag") (m.belag || (m.belag = {}))[activeFloorId] = value;
       if (field === "sockel") (m.ohneSockel || (m.ohneSockel = {}))[activeFloorId] = !value;
+      if (field === "richtung") (m.richtung || (m.richtung = {}))[activeFloorId] = Number(value);
       render(); saveAutosave();
     },
     tap(sx, sy) {
@@ -681,7 +682,14 @@
     if (effPattern !== "none") {
       ctx.clip();
       const xs = poly.map(p => p.x), ys = poly.map(p => p.y);
-      const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+      let minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+      const richtung = (rMeta.richtung && rMeta.richtung[activeFloorId]) || 0;
+      if (richtung) {
+        // Linien um die Raummitte drehen und den Bereich vergrößern, damit alles gefüllt bleibt
+        const mx = (minX + maxX) / 2, my = (minY + maxY) / 2, h = Math.hypot(maxX - minX, maxY - minY) / 2;
+        ctx.translate(mx, my); ctx.rotate(richtung * Math.PI / 180); ctx.translate(-mx, -my);
+        minX = mx - h; maxX = mx + h; minY = my - h; maxY = my + h;
+      }
       ctx.strokeStyle = "rgba(180,83,9,0.30)"; ctx.lineWidth = 1.1 / view.scale;
       if (effPattern === "grid") { for (let y = minY; y <= maxY; y += 40) { ctx.beginPath(); ctx.moveTo(minX, y); ctx.lineTo(maxX, y); ctx.stroke(); } for (let x = minX; x <= maxX; x += 40) { ctx.beginPath(); ctx.moveTo(x, minY); ctx.lineTo(x, maxY); ctx.stroke(); } }
       else if (effPattern === "plank-0") for (let y = minY; y <= maxY; y += 20) { ctx.beginPath(); ctx.moveTo(minX, y); ctx.lineTo(maxX, y); ctx.stroke(); }
