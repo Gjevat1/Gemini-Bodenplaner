@@ -7,6 +7,10 @@
     #menuRow{position:fixed;left:8px;top:calc(8px + env(safe-area-inset-top,0px));z-index:35;width:54px;max-height:calc(100% - 24px);display:flex;flex-direction:column;gap:4px;padding:5px;overflow-y:auto;overflow-x:hidden;border-radius:22px;color:#fff;
       background:linear-gradient(170deg,rgba(30,41,59,.72),rgba(15,23,42,.62));-webkit-backdrop-filter:blur(14px) saturate(160%);backdrop-filter:blur(14px) saturate(160%);border:1px solid rgba(255,255,255,.22);box-shadow:0 12px 32px rgba(15,23,42,.35),inset 0 1px 0 rgba(255,255,255,.18);transition:width .28s cubic-bezier(.2,.8,.2,1)}
     #menuRow.wide{width:230px}
+    #menuRow:not(.wide){border-radius:18px}
+    #menuRow:not(.wide)>button:not(#menu-toggle),#menuRow:not(.wide)>.menu-panel{display:none}
+    #menuRow.wide>button,#menuRow.wide>.menu-panel:not(.hidden){animation:menuIn .25s ease}
+    #menu-toggle .ic{font-size:24px}
     #menuPill{position:absolute;left:5px;right:5px;top:0;height:44px;border-radius:14px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);box-shadow:inset 0 1px 0 rgba(255,255,255,.35);pointer-events:none;transition:transform .3s cubic-bezier(.2,.8,.2,1),opacity .2s;opacity:0}
     #menuRow>button{position:relative;flex:0 0 44px;display:flex;align-items:center;gap:10px;width:100%;padding:0 0 0 9px;border:0;border-radius:14px;background:transparent;color:#fff;font-size:20px;text-align:left;white-space:nowrap;overflow:hidden}
     #menuRow>button.on{background:rgba(249,115,22,.85)}
@@ -32,7 +36,7 @@
 
   // Markierung gleitet zum gewählten Punkt
   const glide = b => { pill.style.opacity = b ? 1 : 0; if (b) pill.style.transform = `translateY(${b.offsetTop}px)`; };
-  const wide = on => { row.classList.toggle("wide", on); toggle.querySelector(".ic").textContent = on ? "‹" : "›"; };
+  const wide = on => { row.classList.toggle("wide", on); toggle.querySelector(".ic").textContent = on ? "✕" : "☰"; toggle.querySelector(".tx").textContent = on ? "Schließen" : "Menü"; toggle.setAttribute("aria-label", on ? "Menü schließen" : "Menü öffnen"); toggle.setAttribute("aria-expanded", on); };
   const closeAll = () => { panels.forEach(p => p.classList.add("hidden")); Object.values(buttons).forEach(b => b.classList.remove("open")); wide(false); glide(null); };
   function button(id, icon, title) {
     const b = document.createElement("button");
@@ -40,7 +44,7 @@
     b.innerHTML = `<span class="ic">${icon}</span><span class="tx">${title}</span>`;
     row.appendChild(b); buttons[id] = b; return b;
   }
-  const toggle = button("toggle", "›", "Einklappen");
+  const toggle = button("toggle", "☰", "Menü");
   toggle.onclick = () => { if (row.classList.contains("wide")) closeAll(); else wide(true); };
   function menu(id, icon, title, items) {
     const b = button(id, icon, title), p = document.createElement("div");
