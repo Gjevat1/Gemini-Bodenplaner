@@ -4,7 +4,7 @@
   const $ = id => document.getElementById(id);
   const num = v => v.toFixed(2).replace(".", ",");
   const canvas = $("planCanvas");
-  let down = null, fingers = 0;
+  let down = null;
 
   document.head.insertAdjacentHTML("beforeend", `<style>
     #bdCard{position:fixed;left:0;right:0;bottom:0;z-index:40;max-height:55vh;overflow-y:auto;background:#1e293b;color:#f8fafc;border-radius:12px 12px 0 0;border-top:2px solid #f97316;padding:10px 12px;font-size:13px}
@@ -39,6 +39,12 @@
     $("bdSockel").onchange = e => P.set(r.key, "sockel", e.target.checked);
   }
 
+  function showLine(i) {
+    P.select(null);
+    show(head("Trennlinie") + `<button id="bdDelLine" type="button" style="margin-top:8px">🗑 Diese Trennlinie löschen</button>`);
+    $("bdDelLine").onclick = () => { window.__trenn.remove(i); close(); };
+  }
+
   function showSummary() {
     P.select(null);
     const rooms = P.allRooms();
@@ -57,14 +63,17 @@
   }
 
   // Antippen im Auswahl-Werkzeug
-  document.addEventListener("pointerdown", e => { if (e.target !== canvas) return; fingers++; down = fingers === 1 ? { x: e.clientX, y: e.clientY, rect: canvas.getBoundingClientRect() } : null; }, true);
-  canvas.addEventListener("pointercancel", () => { fingers = Math.max(0, fingers - 1); down = null; });
+  // ohne Fingerzähler: ein verschlucktes Loslassen (Möbel, Trennlinie) darf das Antippen nicht sperren
+  document.addEventListener("pointerdown", e => { if (e.target !== canvas) return; down = e.isPrimary ? { x: e.clientX, y: e.clientY, rect: canvas.getBoundingClientRect() } : null; }, true);
+  canvas.addEventListener("pointercancel", () => { down = null; });
   canvas.addEventListener("pointerup", e => {
-    fingers = Math.max(0, fingers - 1);
+    if (!e.isPrimary) return;
     const d = down; down = null;
     if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) return;
     const hit = P.tap(e.clientX - d.rect.left, e.clientY - d.rect.top);
     if (!hit) return;
+    const linie = window.__trenn.hit(e.clientX - d.rect.left, e.clientY - d.rect.top);
+    if (linie >= 0) return showLine(linie);
     if (hit.element) close(); else if (hit.room) showRoom(hit.room); else showSummary();
   });
   $("btnSumme").onclick = showSummary;

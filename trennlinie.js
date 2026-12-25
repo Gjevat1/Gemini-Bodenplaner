@@ -86,6 +86,15 @@
   $("btnClear").addEventListener("click", () => setTimeout(() => { if (!T.walls().length) { T.linien().length = 0; T.changed(); } }, 0));
 
   window.__trenn = {
+    // Nummer der angetippten Linie oder -1
+    hit(sx, sy) {
+      const p = T.toWorld(sx, sy), tol = Math.max(15, 18 / T.scale());
+      return T.linien().findIndex(l => l.slice(1).some((b, i) => {
+        const a = l[i], dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+        return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t) <= tol;
+      }));
+    },
+    remove(i) { T.linien().splice(i, 1); T.changed(); },
     draw(ctx, scale) {
       ctx.save(); ctx.strokeStyle = "#0284c7"; ctx.fillStyle = "#0284c7"; ctx.lineWidth = 2.5 / scale; ctx.setLineDash([9 / scale, 6 / scale]);
       for (const l of [...T.linien(), pts]) { if (!l.length) continue; ctx.beginPath(); l.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke(); }

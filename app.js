@@ -1,12 +1,12 @@
 /**
  * Aufmaß & Grundriss Planer
- * Version: v030-Gemini
+ * Version: v031-Gemini
  * Erstellt mit Gemini
  * Fixes: Syntaxfehler in segmentIntersectWithTol & findAllClosedRooms behoben,
  *        dynamische Geschosse (UG, EG, 1. OG, 2. OG ...) + sicheres ID-Löschen.
  */
 (() => {
-  const APP_VERSION = "v030-Gemini";
+  const APP_VERSION = "v031-Gemini";
   const SNAP_STEP = 10;
   const GRID_MAJOR = 100;
   const GRID_MINOR = 50;
@@ -502,9 +502,19 @@
       adj.get(s.k1).push({ x: s.x2, y: s.y2, k: s.k2, id: s.id });
       adj.get(s.k2).push({ x: s.x1, y: s.y1, k: s.k1, id: s.id });
     }
+    // Lose Wandenden (Stummel) abschneiden, sonst wird derselbe Raum doppelt erkannt
+    for (let weg = true; weg;) {
+      weg = false;
+      for (const [k, nbs] of adj) {
+        if (new Set(nbs.map(n => n.k)).size > 1) continue;
+        adj.delete(k); weg = true;
+        for (const n of nbs) if (adj.has(n.k)) adj.set(n.k, adj.get(n.k).filter(m => m.k !== k));
+      }
+    }
     const usedHalfEdges = new Set();
     const rawCells = [];
     for (const s of segments) {
+      if (!adj.has(s.k1) || !adj.has(s.k2)) continue;
       const dirs = [
         { from: { x: s.x1, y: s.y1, k: s.k1 }, to: { x: s.x2, y: s.y2, k: s.k2 } },
         { from: { x: s.x2, y: s.y2, k: s.k2 }, to: { x: s.x1, y: s.y1, k: s.k1 } }
