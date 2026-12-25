@@ -68,6 +68,8 @@
   const select = tool("select");
   select.id = "menu-select"; select.className = "tool-btn"; select.innerHTML = `<span class="ic">👆</span><span class="tx">Auswahl</span>`; select.title = "Auswahl"; select.setAttribute("aria-label", "Auswahl");
   row.appendChild(select); buttons.select = select; select.addEventListener("click", closeAll);
+  const moebel = button("moebel", "🛋️", "Möbel");
+  moebel.onclick = () => { closeAll(); window.__moebel.open(); };
   menu("boden", "🪵", "Boden", [[tool("pattern"), "▦ Muster"], [$("btnVerlegung"), "🪵 Verlegung"], [$("btnSumme"), "Σ Übersicht"]]);
   menu("ansicht", "👁️", "Ansicht", [[$("btnSnap"), "Raster"], [$("btnToggleDims"), "Maße"]]);
 
