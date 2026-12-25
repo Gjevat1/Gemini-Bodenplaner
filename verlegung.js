@@ -112,18 +112,20 @@
     return { pieces, per, polys, box, full: sum("full"), cuts: sum("cuts"), reused: sum("reused"), count, net, bought, waste: bought - net, pct: net ? (bought - net) / net * 100 : 0, packs };
   }
 
-  // Gewählter Raum zuerst, dahinter die zusätzlich angehakten
+  // Verlegt wird nur, was angehakt ist
+  const angehakt = () => [...document.querySelectorAll("#vlMulti input:checked")].map(i => rooms[i.value]);
   function gruppe() {
-    const r = rooms[$("vlRoom").value];
-    if (!r) return [];
-    const extra = [...document.querySelectorAll("#vlMulti input:checked")].map(i => rooms[i.value]).filter(x => x !== r);
-    return [r, ...extra];
+    const list = angehakt(), main = rooms[$("vlRoom").value];
+    return list.includes(main) ? [main, ...list.filter(x => x !== main)] : list;
   }
 
   function checks(keys) {
-    const main = $("vlRoom").value;
-    $("vlMulti").innerHTML = rooms.map((r, i) => String(i) === main ? "" : `<label style="flex-direction:row;gap:8px;font-size:13px;color:#f8fafc;padding:4px 0"><input type="checkbox" value="${i}" style="width:auto" ${keys.includes(r.key) ? "checked" : ""}>${esc(r.name)} · ${num(r.areaM2)} m²</label>`).join("") || "<small>Kein weiterer Raum im Geschoss.</small>";
-    $("vlMulti").querySelectorAll("input").forEach(i => i.onchange = () => update());
+    $("vlMulti").innerHTML = rooms.map((r, i) => `<label style="flex-direction:row;align-items:center;gap:10px;font-size:14px;color:#f8fafc;padding:6px 0"><input type="checkbox" value="${i}" style="width:20px;height:20px;flex:0 0 20px" ${keys.includes(r.key) ? "checked" : ""}>${esc(r.name)} · ${num(r.areaM2)} m²</label>`).join("");
+    $("vlMulti").querySelectorAll("input").forEach(i => i.onchange = () => {
+      const list = angehakt();
+      if (list.length && !list.includes(rooms[$("vlRoom").value])) $("vlRoom").value = rooms.indexOf(list[0]);
+      update();
+    });
   }
 
   function options() {
@@ -136,20 +138,21 @@
     const r = rooms[$("vlRoom").value], o = { ...DEF, ...(r && load()[r.key]) };
     for (const [id, k] of [["vlPattern", "pattern"], ["vlAngle", "angle"], ["vlLen", "len"], ["vlWid", "wid"], ["vlPack", "pack"], ["vlReserve", "reserve"], ["vlGap", "gap"], ["vlDx", "dx"], ["vlDy", "dy"]]) $(id).value = o[k];
     if (r) $("vlAngle").value = r.richtung;
-    checks(o.with || []);
-    $("vlGroup").open = !!$("vlMulti").querySelector("input:checked");
+    checks(r ? [r.key, ...(o.with || [])] : []);
     update(false);
   }
 
   function update(save = true) {
-    const r = rooms[$("vlRoom").value], cv = $("vlCanvas"), ctx = cv.getContext("2d");
-    if (!r) { $("vlResult").textContent = "Kein geschlossener Raum in diesem Geschoss. Bitte zuerst Wände zeichnen."; cv.width = cv.height = 0; return; }
+    const group = gruppe(), r = group[0], cv = $("vlCanvas"), ctx = cv.getContext("2d");
+    if (!r) {
+      $("vlResult").textContent = rooms.length ? "Bitte mindestens ein Zimmer anhaken." : "Kein geschlossener Raum in diesem Geschoss. Bitte zuerst Wände zeichnen.";
+      $("vlEdges").textContent = ""; cv.width = cv.height = 0; cv.style.width = cv.style.height = "0px"; return;
+    }
     const o = options();
-    const group = gruppe();
     if (save) {
       const all = load(), keys = group.map(x => x.key);
       // nicht mehr angehakte Räume aus der Gruppe nehmen
-      for (const old of (all[r.key] && all[r.key].with) || []) if (!keys.includes(old) && all[old]) all[old].with = [old];
+      for (const x of rooms) if (!keys.includes(x.key) && all[x.key] && (all[x.key].with || []).some(k => keys.includes(k))) all[x.key].with = [x.key];
       for (const k of keys) all[k] = { ...o, with: keys };
       for (const x of group) if (x.richtung !== o.angle) { x.richtung = o.angle; window.__planer.set(x.key, "richtung", o.angle); }
       try { localStorage.setItem(KEY, JSON.stringify(all)); } catch {}
@@ -232,29 +235,31 @@
     const sel = $("vlRoom"); sel.innerHTML = "";
     rooms.forEach((r, i) => sel.add(new Option(`${r.name} · ${num(r.areaM2)} m²`, i)));
     const want = typeof key === "string" ? key : window.__planer.lastKey, found = rooms.findIndex(r => r.key === want);
-    if (found >= 0) sel.value = found;
+    const holz = rooms.findIndex(r => !["fliesen", "teppich"].includes(r.belag));
+    const passt = found >= 0 && (typeof key === "string" || !["fliesen", "teppich"].includes(rooms[found].belag));
+    sel.value = passt ? found : Math.max(0, holz);
     $("vlPanel").classList.remove("hidden"); fill();
   }
 
   document.head.insertAdjacentHTML("beforeend", `<style>
-    #vlPanel{position:fixed;inset:0;z-index:60;background:#0f172a;color:#f8fafc;overflow-y:auto;padding:10px;font-size:13px}
+    #vlPanel{position:fixed;inset:0;z-index:60;touch-action:pan-y pinch-zoom;overscroll-behavior:contain;padding-bottom:80px !important;background:#0f172a;color:#f8fafc;overflow-y:auto;padding:10px;font-size:13px}
     #vlPanel.hidden{display:none}
     #vlPanel .g{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px}
     #vlPanel label{display:flex;flex-direction:column;gap:2px;color:#94a3b8;font-size:11px}
     #vlPanel select,#vlPanel input{padding:7px;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#f8fafc;width:100%}
     #vlPanel button{padding:7px 12px;border-radius:6px;border:1px solid #475569;background:#334155;color:#fff}
-    #vlView{overflow:auto;background:#f8fafc;border-radius:8px;max-height:55vh}
+    #vlView{overflow:auto;background:#f8fafc;border-radius:8px;max-height:50vh}
     #vlResult div{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #334155}
   </style>`);
   const field = (label, id, step = "any") => `<label>${label}<input id="${id}" type="number" inputmode="decimal" step="${step}"></label>`;
   document.body.insertAdjacentHTML("beforeend", `<div id="vlPanel" class="hidden">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><strong>🪵 Verlegung</strong>
       <span><button id="vlOut">−</button> <button id="vlIn">+</button> <button id="vlClose">Schließen</button></span></div>
-    <div class="g"><label>Raum<select id="vlRoom"></select></label>
+    <details id="vlGroup" open style="margin-bottom:8px"><summary style="padding:6px 0;font-weight:700">Zimmer auswählen</summary><div id="vlMulti"></div></details>
+    <div class="g"><select id="vlRoom" hidden></select>
       <label>Verlegeart<select id="vlPattern"><option value="wild">Wilder Verband</option><option value="half">Halbversatz (Englisch)</option><option value="third">Drittelversatz</option><option value="cross">Kreuzfuge</option><option value="herringbone">Fischgrät klassisch</option><option value="chevron">Fischgrät französisch</option></select></label>
       <label>Verlegerichtung<select id="vlAngle"><option value="0">0° waagerecht</option><option value="45">45° diagonal</option><option value="90">90° senkrecht</option><option value="135">135° diagonal</option></select></label>
       ${field("Wandabzug je Seite (cm)", "vlGap")}${field("Diele Länge (cm)", "vlLen")}${field("Diele Breite (cm)", "vlWid")}${field("m² pro Paket", "vlPack")}${field("Reserve (%)", "vlReserve")}</div>
-    <details id="vlGroup" style="margin-bottom:8px"><summary style="padding:6px 0;font-weight:700">➕ Zimmer durchgehend mitverlegen</summary><div id="vlMulti"></div></details>
     <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px">
       <button id="vlLeft">◀</button><button id="vlUp">▲</button><button id="vlDown">▼</button><button id="vlRight">▶</button>
       <select id="vlStep" style="width:auto"><option value="1">1 cm</option><option value="0.5">0,5 cm</option><option value="5">5 cm</option></select>
