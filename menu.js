@@ -1,38 +1,59 @@
-// Eine Menüreihe mit Symbolen. Die vorhandenen Knöpfe werden nur umgehängt, ihre Funktion bleibt.
+// Seitenleiste in Glasoptik. Die vorhandenen Knöpfe werden nur umgehängt, ihre Funktion bleibt.
 (() => {
   const $ = id => document.getElementById(id);
   const q = s => document.querySelector(s);
   document.head.insertAdjacentHTML("beforeend", `<style>
     .app-header,.floor-bar,.toolbar,.metrics-bar{display:none !important}
-    #menuRow{display:flex;gap:4px;padding:5px 6px;background:#1e293b;border-bottom:1px solid #334155;position:relative;z-index:35}
-    #menuRow>button{flex:1;height:44px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#fff;font-size:20px;line-height:1;padding:0}
-    #menuRow>button small{display:block;font-size:10px;font-weight:700;margin-top:1px}
-    #menuRow>button.on{background:#f97316;border-color:#f97316}
-    #menuRow>button.open{outline:2px solid #38bdf8}
-    .menu-panel{position:absolute;top:100%;left:6px;right:6px;display:flex;flex-wrap:wrap;gap:6px;padding:10px;background:#1e293b;border:1px solid #475569;border-radius:0 0 12px 12px;box-shadow:0 10px 24px rgba(0,0,0,.45);max-height:60vh;overflow-y:auto}
+    #menuRow{position:fixed;left:8px;top:calc(8px + env(safe-area-inset-top,0px));z-index:35;width:54px;max-height:calc(100% - 24px);display:flex;flex-direction:column;gap:4px;padding:5px;overflow-y:auto;overflow-x:hidden;border-radius:22px;color:#fff;
+      background:linear-gradient(170deg,rgba(30,41,59,.72),rgba(15,23,42,.62));-webkit-backdrop-filter:blur(14px) saturate(160%);backdrop-filter:blur(14px) saturate(160%);border:1px solid rgba(255,255,255,.22);box-shadow:0 12px 32px rgba(15,23,42,.35),inset 0 1px 0 rgba(255,255,255,.18);transition:width .28s cubic-bezier(.2,.8,.2,1)}
+    #menuRow.wide{width:230px}
+    #menuPill{position:absolute;left:5px;right:5px;top:0;height:44px;border-radius:14px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);box-shadow:inset 0 1px 0 rgba(255,255,255,.35);pointer-events:none;transition:transform .3s cubic-bezier(.2,.8,.2,1),opacity .2s;opacity:0}
+    #menuRow>button{position:relative;flex:0 0 44px;display:flex;align-items:center;gap:10px;width:100%;padding:0 0 0 9px;border:0;border-radius:14px;background:transparent;color:#fff;font-size:20px;text-align:left;white-space:nowrap;overflow:hidden}
+    #menuRow>button.on{background:rgba(249,115,22,.85)}
+    #menuRow .ic{flex:0 0 24px;text-align:center;line-height:1.1}
+    #menuRow .ic small{display:block;font-size:9px;font-weight:700}
+    #menuRow .tx{font-size:14px;font-weight:600;opacity:0;transition:opacity .2s}
+    #menuRow.wide .tx{opacity:1}
+    .menu-panel{display:flex;flex-direction:column;gap:4px;margin:0 0 4px 20px;padding-left:8px;border-left:1px solid rgba(255,255,255,.3);animation:menuIn .22s ease}
     .menu-panel.hidden{display:none}
-    .menu-panel button{flex:1 1 40%;min-height:42px;margin:0;border-radius:8px;border:1px solid #475569;background:#334155;color:#fff;font-size:14px;font-weight:600}
-    .menu-panel button.active,.menu-panel button.toggle-active{background:#f97316;border-color:#f97316}
-    .menu-panel button.danger{background:#7f1d1d}
-    .menu-panel #projectName{flex:1 1 100%;padding:10px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#fff;font-size:15px}
-    .menu-panel .floor-tabs{flex:1 1 100%;flex-wrap:wrap}
+    @keyframes menuIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+    @media (prefers-reduced-motion:reduce){#menuRow,#menuRow *{transition:none !important;animation:none !important}}
+    .menu-panel button{flex:0 0 auto;width:100%;min-height:38px;margin:0;padding:6px 10px;text-align:left;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.08);color:#fff;font-size:13px;font-weight:600}
+    .menu-panel button.active,.menu-panel button.toggle-active{background:rgba(249,115,22,.9)}
+    .menu-panel button.danger{background:rgba(153,27,27,.85)}
+    .menu-panel #projectName{width:100%;padding:8px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(15,23,42,.6);color:#fff;font-size:14px}
+    .menu-panel .floor-tabs{display:flex;flex-direction:column;gap:4px;overflow:visible}
   </style>`);
 
-  const row = document.createElement("div"); row.id = "menuRow";
-  q(".app-header").before(row);
+  const row = document.createElement("nav"); row.id = "menuRow";
+  document.body.appendChild(row);
+  const pill = document.createElement("div"); pill.id = "menuPill"; row.appendChild(pill);
   const panels = [], buttons = {};
-  const closeAll = () => { panels.forEach(p => p.classList.add("hidden")); Object.values(buttons).forEach(b => b.classList.remove("open")); };
+
+  // Markierung gleitet zum gewählten Punkt
+  const glide = b => { pill.style.opacity = b ? 1 : 0; if (b) pill.style.transform = `translateY(${b.offsetTop}px)`; };
+  const wide = on => { row.classList.toggle("wide", on); toggle.querySelector(".ic").textContent = on ? "‹" : "›"; };
+  const closeAll = () => { panels.forEach(p => p.classList.add("hidden")); Object.values(buttons).forEach(b => b.classList.remove("open")); wide(false); glide(null); };
   function button(id, icon, title) {
     const b = document.createElement("button");
-    b.type = "button"; b.id = "menu-" + id; b.innerHTML = icon; b.title = title; b.setAttribute("aria-label", title);
+    b.type = "button"; b.id = "menu-" + id; b.title = title; b.setAttribute("aria-label", title);
+    b.innerHTML = `<span class="ic">${icon}</span><span class="tx">${title}</span>`;
     row.appendChild(b); buttons[id] = b; return b;
   }
+  const toggle = button("toggle", "›", "Einklappen");
+  toggle.onclick = () => { if (row.classList.contains("wide")) closeAll(); else wide(true); };
   function menu(id, icon, title, items) {
     const b = button(id, icon, title), p = document.createElement("div");
     p.className = "menu-panel hidden"; p.id = "panel-" + id;
     items.filter(Boolean).forEach(([el, label]) => { if (label) el.textContent = label; p.appendChild(el); });
     row.appendChild(p); panels.push(p);
-    b.onclick = () => { const open = p.classList.contains("hidden"); closeAll(); if (open) { p.classList.remove("hidden"); b.classList.add("open"); } };
+    b.onclick = () => {
+      const open = p.classList.contains("hidden");
+      panels.forEach(x => x.classList.add("hidden")); Object.values(buttons).forEach(x => x.classList.remove("open"));
+      wide(true);
+      if (open) { p.classList.remove("hidden"); b.classList.add("open"); }
+      glide(open ? b : null);
+    };
     p.addEventListener("click", e => { if (e.target.closest("button")) closeAll(); });
   }
 
@@ -41,7 +62,7 @@
   menu("geschoss", "🏢", "Geschoss", [[$("floorTabs")], [q('[data-add-floor="ug"]')], [q('[data-add-floor="og"]')], [$("btnToggleUnderlay")], [$("btnClear"), "🗑 Geschoss leeren"]]);
   menu("zeichnen", "✏️", "Zeichnen", [[tool("wall")], [tool("door")], [tool("window")], [tool("note")], [$("btnWallSettings"), "↔ Wandstärke"], [$("btnTrenn"), "✂ Trennlinie"]]);
   const select = tool("select");
-  select.id = "menu-select"; select.className = "tool-btn"; select.textContent = "👆"; select.title = "Auswahl"; select.setAttribute("aria-label", "Auswahl");
+  select.id = "menu-select"; select.className = "tool-btn"; select.innerHTML = `<span class="ic">👆</span><span class="tx">Auswahl</span>`; select.title = "Auswahl"; select.setAttribute("aria-label", "Auswahl");
   row.appendChild(select); buttons.select = select; select.addEventListener("click", closeAll);
   menu("boden", "🪵", "Boden", [[tool("pattern"), "▦ Muster"], [$("btnVerlegung"), "🪵 Verlegung"], [$("btnSumme"), "Σ Übersicht"]]);
   menu("ansicht", "👁️", "Ansicht", [[$("btnSnap"), "Raster"], [$("btnToggleDims"), "Maße"]]);
@@ -51,12 +72,12 @@
   // Symbole zeigen, was gerade aktiv ist
   function sync() {
     const active = ["wall", "door", "window", "note"].find(t => tool(t).classList.contains("active"));
-    buttons.zeichnen.innerHTML = { wall: "🧱", door: "🚪", window: "🪟", note: "📝" }[active] || "✏️";
+    buttons.zeichnen.querySelector(".ic").innerHTML = { wall: "🧱", door: "🚪", window: "🪟", note: "📝" }[active] || "✏️";
     buttons.zeichnen.classList.toggle("on", !!active);
     select.classList.toggle("on", select.classList.contains("active"));
     const floor = q("#floorTabs .floor-tab.active");
     const id = floor ? floor.dataset.floor.toUpperCase().replace(/^OG(\d+)/, "$1.OG").replace(/^UG(\d+)/, "$1.UG") : "EG";
-    buttons.geschoss.innerHTML = `🏢<small>${id}</small>`;
+    buttons.geschoss.querySelector(".ic").innerHTML = `🏢<small>${id}</small>`;
   }
   document.addEventListener("click", () => setTimeout(sync, 0), true);
   document.addEventListener("pointerdown", e => { if (!row.contains(e.target)) closeAll(); }, true);
