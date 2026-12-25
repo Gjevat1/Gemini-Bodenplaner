@@ -77,7 +77,7 @@
   addGroup("boden","🪵","Boden & Material",[
     item(tool("pattern")),item($("btnVerlegung")),item($("btnSumme")),item($("btnRoomsMaterial"))
   ]);
-  const viewItems=[item($("btnSnap")),item($("btnToggleDims"))];
+  const viewItems=[item($("btnUndo")),item($("btnSnap")),item($("btnToggleDims"))];
   if(zoom) viewItems.push(item(zoom));
   addGroup("ansicht","👁","Ansicht & Zoom",viewItems);
 
