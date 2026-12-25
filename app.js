@@ -1,12 +1,12 @@
 /**
  * Aufmaß & Grundriss Planer
- * Version: v023-Gemini
+ * Version: v024-Gemini
  * Erstellt mit Gemini
  * Fixes: Syntaxfehler in segmentIntersectWithTol & findAllClosedRooms behoben,
  *        dynamische Geschosse (UG, EG, 1. OG, 2. OG ...) + sicheres ID-Löschen.
  */
 (() => {
-  const APP_VERSION = "v023-Gemini";
+  const APP_VERSION = "v024-Gemini";
   const SNAP_STEP = 10;
   const GRID_MAJOR = 100;
   const GRID_MINOR = 50;
@@ -224,7 +224,7 @@
       activeFloorId = keep; state.walls = walls; state.openings = openings;
       return out;
     },
-    select(key) { selectedRoomKey = key; render(); },
+    select(key) { selectedRoomKey = key; if (key) this.lastKey = key; render(); },
     set(key, field, value) {
       const r = findAllClosedRooms().find(x => roomKey(x) === key);
       if (!r) return;

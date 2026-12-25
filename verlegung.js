@@ -1,7 +1,7 @@
 // Zusatzmodul "Verlegung": liest die Räume nur, ändert den Grundriss nicht.
 (() => {
   const KEY = "verlegung_settings";
-  const DEF = { pattern: "wild", angle: 0, len: 128.5, wid: 19.2, pack: 2.22, reserve: 5, gap: 0 };
+  const DEF = { pattern: "wild", angle: 0, len: 128.5, wid: 19.2, pack: 2.22, reserve: 5, gap: 0, dx: 0, dy: 0 };
   const $ = id => document.getElementById(id);
   const num = v => v.toFixed(2).replace(".", ",");
   let rooms = [], zoom = 1;
@@ -43,14 +43,17 @@
     const L = o.len, W = o.wid, list = [];
     if (o.pattern === "herringbone") {
       const n = Math.ceil((box.maxX - box.minX + box.maxY - box.minY + 4 * L) / W), m = Math.ceil((box.maxX - box.minX + box.maxY - box.minY + 4 * L) / L);
-      for (let i = -n; i <= n; i++) for (let j = -m; j <= m; j++) {
-        const x = box.minX + i * W + j * L, y = box.minY + i * W - j * L;
+      for (let i = -n - 8; i <= n + 8; i++) for (let j = -m - 8; j <= m + 8; j++) {
+        const x = box.minX + o.ox + i * W + j * L, y = box.minY + o.oy + i * W - j * L;
         list.push({ x, y, w: L, h: W }, { x: x + L, y: y + W - L, w: W, h: L });
       }
     } else {
-      for (let row = 0, y = box.minY; y < box.maxY - 0.01; row++, y += W) {
+      const mod = (v, p) => ((v % p) + p) % p, oy = mod(o.oy, W), ox = mod(o.ox, L);
+      for (let row = 0, y = box.minY + (oy > 0.01 ? oy - W : 0); y < box.maxY - 0.01; row++, y += W) {
         const f = o.pattern === "half" ? (row % 2) / 2 : o.pattern === "third" ? (row % 3) / 3 : o.pattern === "cross" ? 0 : (row * 0.381966) % 1;
-        for (let x = box.minX - f * L; x < box.maxX - 0.01; x += L) list.push({ x, y, w: L, h: W });
+        let x = box.minX + ox - f * L;
+        while (x > box.minX) x -= L;
+        for (; x < box.maxX - 0.01; x += L) list.push({ x, y, w: L, h: W });
       }
     }
     return list;
@@ -63,7 +66,8 @@
     const box = { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
     const pieces = [], offcuts = [];
     let full = 0, used = 0, newForCuts = 0, reused = 0, covered = 0;
-    for (const r of planks(box, o)) {
+    const shift = { ...o, ox: o.dx * c + o.dy * s, oy: -o.dx * s + o.dy * c };
+    for (const r of planks(box, shift)) {
       if (r.x >= box.maxX || r.x + r.w <= box.minX || r.y >= box.maxY || r.y + r.h <= box.minY) continue;
       const part = clip(poly, r), A = part.length ? area(part) : 0;
       if (A < 1) continue;
@@ -90,12 +94,12 @@
   function options() {
     const v = (id, d, min) => { const n = parseFloat($(id).value); return Number.isFinite(n) && n >= min ? n : d; };
     return { pattern: $("vlPattern").value, angle: v("vlAngle", 0, -360), len: v("vlLen", DEF.len, 10), wid: v("vlWid", DEF.wid, 5),
-      pack: v("vlPack", DEF.pack, 0.1), reserve: v("vlReserve", DEF.reserve, 0), gap: v("vlGap", 0, 0) };
+      pack: v("vlPack", DEF.pack, 0.1), reserve: v("vlReserve", DEF.reserve, 0), gap: v("vlGap", 0, 0), dx: v("vlDx", 0, -10000), dy: v("vlDy", 0, -10000) };
   }
 
   function fill() {
     const r = rooms[$("vlRoom").value], o = { ...DEF, ...(r && load()[r.key]) };
-    for (const [id, k] of [["vlPattern", "pattern"], ["vlAngle", "angle"], ["vlLen", "len"], ["vlWid", "wid"], ["vlPack", "pack"], ["vlReserve", "reserve"], ["vlGap", "gap"]]) $(id).value = o[k];
+    for (const [id, k] of [["vlPattern", "pattern"], ["vlAngle", "angle"], ["vlLen", "len"], ["vlWid", "wid"], ["vlPack", "pack"], ["vlReserve", "reserve"], ["vlGap", "gap"], ["vlDx", "dx"], ["vlDy", "dy"]]) $(id).value = o[k];
     if (r) $("vlAngle").value = r.richtung;
     update(false);
   }
@@ -127,12 +131,52 @@
       ["davon aus Reststücken", res.reused], ["Dielen benötigt", res.count], ["Material ohne Reserve", num(res.bought) + " m²"],
       ["Verschnitt", `${num(res.waste)} m² (${num(res.pct)} %)`], [`Pakete inkl. ${o.reserve} % Reserve`, res.packs], ["Sockel", num(r.sockelCm / 100) + " lfm"]];
     $("vlResult").innerHTML = rows.map(([n, v]) => `<div><span>${n}</span><strong>${v}</strong></div>`).join("");
+    edges(res, o);
   }
 
-  function open() {
+  // Breite der Randreihen (nur gerade Verlegung bei 0° oder 90°)
+  function edges(res, o) {
+    const el = $("vlEdges");
+    if (o.pattern === "herringbone") { el.textContent = "Fischgrät: verschieben mit den Pfeilen."; return; }
+    if (o.angle % 90) { el.textContent = "Diagonal: Randbreiten bitte im Plan prüfen."; return; }
+    const a = o.angle * Math.PI / 180, c = Math.round(Math.cos(a)), s = Math.round(Math.sin(a)), b = res.box;
+    const mod = (v, p) => ((v % p) + p) % p;
+    const pair = (shift, size, span) => { const f = mod(shift, size), l = mod(span - f, size); return [f < 0.05 || f > size - 0.05 ? size : f, l < 0.05 || l > size - 0.05 ? size : l]; };
+    const cm = v => String(Math.round(v * 10) / 10).replace(".", ",") + " cm";
+    const [u, d] = pair(-o.dx * s + o.dy * c, o.wid, b.maxY - b.minY);
+    let text = c ? `Rand oben ${cm(u)} · unten ${cm(d)}` : `Rand rechts ${cm(u)} · links ${cm(d)}`;
+    if (o.pattern === "cross") {
+      const [l, r] = pair(o.dx * c + o.dy * s, o.len, b.maxX - b.minX);
+      text += c ? ` · links ${cm(l)} · rechts ${cm(r)}` : ` · oben ${cm(l)} · unten ${cm(r)}`;
+    }
+    el.textContent = text;
+  }
+
+  function move(x, y) {
+    const step = Number($("vlStep").value);
+    $("vlDx").value = (parseFloat($("vlDx").value) || 0) + x * step;
+    $("vlDy").value = (parseFloat($("vlDy").value) || 0) + y * step;
+    update();
+  }
+
+  // Beide gegenüberliegenden Randreihen gleich breit, möglichst nicht schmaler als eine halbe Diele
+  function center() {
+    const r = rooms[$("vlRoom").value], o = options();
+    if (!r || o.pattern === "herringbone") return;
+    const box = calc(r.poly, o).box, a = o.angle * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+    const half = (span, size) => { let rest = span % size; if (rest < 0.05 || rest > size - 0.05) return 0; return (size + rest) / 2; };
+    const py = half(box.maxY - box.minY, o.wid), px = o.pattern === "cross" ? half(box.maxX - box.minX, o.len) : 0;
+    $("vlDx").value = +(px * c - py * s).toFixed(2);
+    $("vlDy").value = +(px * s + py * c).toFixed(2);
+    update();
+  }
+
+  function open(key) {
     rooms = window.__planer.rooms(); zoom = 1;
     const sel = $("vlRoom"); sel.innerHTML = "";
-    rooms.forEach((r, i) => sel.add(new Option(`${window.__planer.floor()} · ${r.name}`, i)));
+    rooms.forEach((r, i) => sel.add(new Option(`${r.name} · ${num(r.areaM2)} m²`, i)));
+    const want = typeof key === "string" ? key : window.__planer.lastKey, found = rooms.findIndex(r => r.key === want);
+    if (found >= 0) sel.value = found;
     $("vlPanel").classList.remove("hidden"); fill();
   }
 
@@ -154,9 +198,18 @@
       <label>Verlegeart<select id="vlPattern"><option value="wild">Wilder Verband</option><option value="half">Halbversatz (Englisch)</option><option value="third">Drittelversatz</option><option value="cross">Kreuzfuge</option><option value="herringbone">Fischgrät</option></select></label>
       <label>Verlegerichtung<select id="vlAngle"><option value="0">0° waagerecht</option><option value="45">45° diagonal</option><option value="90">90° senkrecht</option><option value="135">135° diagonal</option></select></label>
       ${field("Wandabzug je Seite (cm)", "vlGap")}${field("Diele Länge (cm)", "vlLen")}${field("Diele Breite (cm)", "vlWid")}${field("m² pro Paket", "vlPack")}${field("Reserve (%)", "vlReserve")}</div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px">
+      <button id="vlLeft">◀</button><button id="vlUp">▲</button><button id="vlDown">▼</button><button id="vlRight">▶</button>
+      <select id="vlStep" style="width:auto"><option value="1">1 cm</option><option value="0.5">0,5 cm</option><option value="5">5 cm</option></select>
+      <button id="vlCenter">Mittig ausrichten</button><input id="vlDx" type="hidden"><input id="vlDy" type="hidden"></div>
+    <div id="vlEdges" style="margin-bottom:6px;font-weight:700"></div>
     <div id="vlView"><canvas id="vlCanvas"></canvas></div><div id="vlResult" style="margin-top:8px"></div></div>`);
   document.querySelector(".zoom-controls").insertAdjacentHTML("beforeend", `<button id="btnVerlegung" type="button" title="Verlegung">🪵</button>`);
-  $("btnVerlegung").onclick = open;
+  $("btnVerlegung").onclick = () => open();
+  window.__verlegungOpen = open;
+  $("vlLeft").onclick = () => move(-1, 0); $("vlRight").onclick = () => move(1, 0);
+  $("vlUp").onclick = () => move(0, -1); $("vlDown").onclick = () => move(0, 1);
+  $("vlCenter").onclick = center;
   $("vlClose").onclick = () => $("vlPanel").classList.add("hidden");
   $("vlRoom").onchange = fill;
   $("vlAngle").addEventListener("input", () => { const r = rooms[$("vlRoom").value]; if (!r) return; r.richtung = Number($("vlAngle").value); window.__planer.set(r.key, "richtung", r.richtung); });
