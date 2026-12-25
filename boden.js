@@ -51,6 +51,8 @@
       total += a; sockel += l;
       html += `<div class="r"><div><strong>${label}</strong><br><small>${list.map(r => esc(`${r.name} (${r.floor}) ${num(r.areaM2)}`)).join(", ")}</small></div><div style="text-align:right;white-space:nowrap">${num(a)} m²<br>${num(l)} lfm</div></div>`;
     }
+    const v = id => $(id).textContent;
+    html += `<div class="r"><div><strong>Aktuelles Geschoss</strong><br><small>${v("roomCountInfo")}</small></div><div style="text-align:right">Fläche ${v("valArea")}<br>Umfang ${v("valPerimeter")}<br>Sockel ${v("valSkirting")}</div></div>`;
     show(html + (rooms.length ? `<div class="r"><strong>Gesamt</strong><strong>${num(total)} m² · ${num(sockel)} lfm</strong></div>` : `<p>Noch kein geschlossener Raum.</p>`));
   }
 
