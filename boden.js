@@ -32,6 +32,7 @@
     $("bdName").value = r.name; $("bdBelag").value = r.belag; $("bdSockel").checked = r.mitSockel; $("bdRichtung").value = r.richtung;
     $("bdRichtung").onchange = e => P.set(r.key, "richtung", e.target.value);
     $("bdName").onchange = e => P.set(r.key, "name", e.target.value.trim());
+    if (window.__moebel) window.__moebel.extend(card, r, close);
     $("bdBelag").onchange = e => P.set(r.key, "belag", e.target.value);
     $("bdSockel").onchange = e => P.set(r.key, "sockel", e.target.checked);
   }

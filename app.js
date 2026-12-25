@@ -1,12 +1,12 @@
 /**
  * Aufmaß & Grundriss Planer
- * Version: v022-Gemini
+ * Version: v023-Gemini
  * Erstellt mit Gemini
  * Fixes: Syntaxfehler in segmentIntersectWithTol & findAllClosedRooms behoben,
  *        dynamische Geschosse (UG, EG, 1. OG, 2. OG ...) + sicheres ID-Löschen.
  */
 (() => {
-  const APP_VERSION = "v022-Gemini";
+  const APP_VERSION = "v023-Gemini";
   const SNAP_STEP = 10;
   const GRID_MAJOR = 100;
   const GRID_MINOR = 50;
@@ -242,6 +242,16 @@
       const r = findAllClosedRooms().find(x => isPointInPolygon(p.x, p.y, x.poly));
       return { room: r ? roomInfo(r) : null };
     }
+  };
+
+  // Zugriff für moebel.js
+  window.__moebelApi = {
+    list() { const all = state.moebel || (state.moebel = {}); return all[activeFloorId] || (all[activeFloorId] = []); },
+    save: () => saveAutosave(),
+    render: () => render(),
+    toWorld: (x, y) => screenToWorld(x, y),
+    selecting: () => currentTool === "select",
+    unselectRoom: () => { selectedRoomKey = null; }
   };
 
   function init() {
@@ -635,6 +645,7 @@
       if (showAllDimensions || isSel) drawFineWallDimension(w, isSel, combinedPoly);
     }
     for (const note of state.notes) drawNote(note, selectedItem && selectedItem.kind === "note" && selectedItem.id === note.id);
+    if (window.__moebel) window.__moebel.draw(ctx, view.scale);
     ctx.restore();
   }
 
@@ -1037,7 +1048,7 @@
     });
     document.getElementById("inputImportJSON").addEventListener("change", e => {
       const f = e.target.files[0]; if (!f) return;
-      const r = new FileReader(); r.onload = ev => { try { const d = JSON.parse(ev.target.result); if (!d.floors) state.floors = null; state = Object.assign(state, d, { version: APP_VERSION }); ensureFloorsInState(); syncActiveFloorToState(); undoStack = []; clearSelection(); renderFloorTabsDynamic(); updateMetrics(); render(); saveAutosave(); document.getElementById("projectsModal").classList.add("hidden"); } catch { alert("Ungültige JSON-Datei."); } }; r.readAsText(f);
+      const r = new FileReader(); r.onload = ev => { try { const d = JSON.parse(ev.target.result); if (!d.floors) state.floors = null; state.moebel = d.moebel || {}; state = Object.assign(state, d, { version: APP_VERSION }); ensureFloorsInState(); syncActiveFloorToState(); undoStack = []; clearSelection(); renderFloorTabsDynamic(); updateMetrics(); render(); saveAutosave(); document.getElementById("projectsModal").classList.add("hidden"); } catch { alert("Ungültige JSON-Datei."); } }; r.readAsText(f);
     });
   }
 
