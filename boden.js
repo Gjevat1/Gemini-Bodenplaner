@@ -57,13 +57,13 @@
   }
 
   // Antippen im Auswahl-Werkzeug
-  canvas.addEventListener("pointerdown", e => { fingers++; down = fingers === 1 ? { x: e.clientX, y: e.clientY } : null; });
+  document.addEventListener("pointerdown", e => { if (e.target !== canvas) return; fingers++; down = fingers === 1 ? { x: e.clientX, y: e.clientY, rect: canvas.getBoundingClientRect() } : null; }, true);
   canvas.addEventListener("pointercancel", () => { fingers = Math.max(0, fingers - 1); down = null; });
   canvas.addEventListener("pointerup", e => {
     fingers = Math.max(0, fingers - 1);
     const d = down; down = null;
     if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) return;
-    const rect = canvas.getBoundingClientRect(), hit = P.tap(e.clientX - rect.left, e.clientY - rect.top);
+    const hit = P.tap(e.clientX - d.rect.left, e.clientY - d.rect.top);
     if (!hit) return;
     if (hit.element) close(); else if (hit.room) showRoom(hit.room); else showSummary();
   });

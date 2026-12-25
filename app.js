@@ -1,12 +1,12 @@
 /**
  * Aufmaß & Grundriss Planer
- * Version: v025-Gemini
+ * Version: v026-Gemini
  * Erstellt mit Gemini
  * Fixes: Syntaxfehler in segmentIntersectWithTol & findAllClosedRooms behoben,
  *        dynamische Geschosse (UG, EG, 1. OG, 2. OG ...) + sicheres ID-Löschen.
  */
 (() => {
-  const APP_VERSION = "v025-Gemini";
+  const APP_VERSION = "v026-Gemini";
   const SNAP_STEP = 10;
   const GRID_MAJOR = 100;
   const GRID_MINOR = 50;
@@ -254,6 +254,16 @@
     unselectRoom: () => { selectedRoomKey = null; }
   };
 
+  // Zugriff für trennlinie.js
+  window.__trennApi = {
+    linien() { const all = state.trennung || (state.trennung = {}); return all[activeFloorId] || (all[activeFloorId] = []); },
+    walls: () => state.walls,
+    toWorld: (x, y) => screenToWorld(x, y),
+    scale: () => view.scale,
+    render: () => render(),
+    changed() { updateMetrics(); render(); saveAutosave(); }
+  };
+
   function init() {
     loadAutosaveIfExists();
     ensureFloorsInState();
@@ -407,15 +417,32 @@
     return null;
   }
 
+  function trennSegmente() {
+    const linien = (state.trennung && state.trennung[activeFloorId]) || [];
+    return linien.flatMap((pts, i) => pts.slice(1).map((p, k) => ({ id: `t${i}_${k}`, x1: pts[k].x, y1: pts[k].y, x2: p.x, y2: p.y })));
+  }
+
+  // Punkt, der sicher innerhalb liegt (auch bei L-förmigen Bereichen)
+  function innenPunkt(poly) {
+    const ys = [...new Set(poly.map(p => p.y))].sort((a, b) => a - b);
+    const y = ys.length > 1 ? (ys[0] + ys[1]) / 2 : ys[0];
+    const xs = [];
+    poly.forEach((a, i) => { const b = poly[(i + 1) % poly.length]; if ((a.y > y) !== (b.y > y)) xs.push(a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x)); });
+    xs.sort((a, b) => a - b);
+    return { x: (xs[0] + xs[1]) / 2, y };
+  }
+
   function buildPlanarSegments() {
     const eps = 12;
-    const rawPtsByWall = state.walls.map(w => [{ x: w.x1, y: w.y1, t: 0 }, { x: w.x2, y: w.y2, t: 1 }]);
-    for (let i = 0; i < state.walls.length; i++) {
-      const wA = state.walls[i];
+    // Trennlinien teilen Räume wie Wände, werden aber nicht als Wand gezeichnet
+    const alle = state.walls.concat(trennSegmente());
+    const rawPtsByWall = alle.map(w => [{ x: w.x1, y: w.y1, t: 0 }, { x: w.x2, y: w.y2, t: 1 }]);
+    for (let i = 0; i < alle.length; i++) {
+      const wA = alle[i];
       const a1 = { x: wA.x1, y: wA.y1 }, a2 = { x: wA.x2, y: wA.y2 };
-      for (let j = 0; j < state.walls.length; j++) {
+      for (let j = 0; j < alle.length; j++) {
         if (i === j) continue;
-        const wB = state.walls[j];
+        const wB = alle[j];
         for (const pt of [a1, a2]) {
           const proj = projectPointOnSegment(pt.x, pt.y, wB.x1, wB.y1, wB.x2, wB.y2);
           if (proj.dist <= eps) {
@@ -450,14 +477,14 @@
       return { x: rx, y: ry, k: `${rx},${ry}` };
     };
     const segments = [];
-    for (let i = 0; i < state.walls.length; i++) {
+    for (let i = 0; i < alle.length; i++) {
       const mapped = rawPtsByWall[i].map(p => ({ ...canonicalNode(p.x, p.y), t: p.t })).sort((a, b) => a.t - b.t);
       const deduped = [];
       for (const pt of mapped) if (!deduped.length || deduped[deduped.length - 1].k !== pt.k) deduped.push(pt);
       for (let k = 0; k < deduped.length - 1; k++) {
         const pA = deduped[k], pB = deduped[k + 1];
         if (pA.k !== pB.k && Math.hypot(pB.x - pA.x, pB.y - pA.y) >= 10) {
-          segments.push({ id: `${state.walls[i].id}_s${k}`, x1: pA.x, y1: pA.y, k1: pA.k, x2: pB.x, y2: pB.y, k2: pB.k });
+          segments.push({ id: `${alle[i].id}_s${k}`, x1: pA.x, y1: pA.y, k1: pA.k, x2: pB.x, y2: pB.y, k2: pB.k });
         }
       }
     }
@@ -515,9 +542,8 @@
     }
     const filtered = uniqueCells.filter((cell, i) => !uniqueCells.some((other, j) => {
       if (i === j || other.areaM2 >= cell.areaM2 * 0.92) return false;
-      const ocx = other.poly.reduce((s, p) => s + p.x, 0) / other.poly.length;
-      const ocy = other.poly.reduce((s, p) => s + p.y, 0) / other.poly.length;
-      return isPointInPolygon(ocx, ocy, cell.poly);
+      const innen = innenPunkt(other.poly);
+      return isPointInPolygon(innen.x, innen.y, cell.poly);
     }));
     return filtered.map((cell, idx) => ({
       index: idx + 1,
@@ -563,7 +589,11 @@
     if (!state.roomMeta) state.roomMeta = {};
     const rk = room.poly.map(p => p.k).sort().join("|");
     if (!state.roomMeta[rk]) {
-      state.roomMeta[rk] = { name: `Raum ${room.index}`, fillStyle: "auto", pattern: "inherit", offsetX: 0, offsetY: 0, rotationDeg: 0, material: { category: "none", manufacturer: "Tarkett", customManufacturer: "", model: "", lengthMm: "", widthMm: "", thicknessMm: "", wastePercent: 10, layingPattern: "englisch_parallel" } };
+      // freie Nummer wählen, damit nach dem Trennen kein Name doppelt ist
+      const belegt = new Set(Object.values(state.roomMeta).map(m => m.name));
+      let nr = room.index;
+      while (belegt.has(`Raum ${nr}`)) nr++;
+      state.roomMeta[rk] = { name: `Raum ${nr}`, fillStyle: "auto", pattern: "inherit", offsetX: 0, offsetY: 0, rotationDeg: 0, material: { category: "none", manufacturer: "Tarkett", customManufacturer: "", model: "", lengthMm: "", widthMm: "", thicknessMm: "", wastePercent: 10, layingPattern: "englisch_parallel" } };
     }
     return state.roomMeta[rk];
   }
@@ -576,6 +606,12 @@
       const ox = wall.x1 + (wall.x2 - wall.x1) * op.t, oy = wall.y1 + (wall.y2 - wall.y1) * op.t;
       if (room.poly.some((p1, i) => projectPointOnSegment(ox, oy, p1.x, p1.y, room.poly[(i + 1) % room.poly.length].x, room.poly[(i + 1) % room.poly.length].y).dist <= 8)) deductCm += op.widthCm;
     }
+    const linien = trennSegmente();
+    if (linien.length) room.poly.forEach((p1, i) => {
+      const p2 = room.poly[(i + 1) % room.poly.length];
+      const auf = (x, y) => linien.some(l => projectPointOnSegment(x, y, l.x1, l.y1, l.x2, l.y2).dist <= 8);
+      if (auf(p1.x, p1.y) && auf(p2.x, p2.y) && auf((p1.x + p2.x) / 2, (p1.y + p2.y) / 2)) deductCm += Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    });
     return Math.max(0, room.perimCm - deductCm);
   }
 
@@ -646,6 +682,7 @@
     }
     for (const note of state.notes) drawNote(note, selectedItem && selectedItem.kind === "note" && selectedItem.id === note.id);
     if (window.__moebel) window.__moebel.draw(ctx, view.scale);
+    if (window.__trenn) window.__trenn.draw(ctx, view.scale);
     ctx.restore();
   }
 
@@ -1048,7 +1085,7 @@
     });
     document.getElementById("inputImportJSON").addEventListener("change", e => {
       const f = e.target.files[0]; if (!f) return;
-      const r = new FileReader(); r.onload = ev => { try { const d = JSON.parse(ev.target.result); if (!d.floors) state.floors = null; state.moebel = d.moebel || {}; state = Object.assign(state, d, { version: APP_VERSION }); ensureFloorsInState(); syncActiveFloorToState(); undoStack = []; clearSelection(); renderFloorTabsDynamic(); updateMetrics(); render(); saveAutosave(); document.getElementById("projectsModal").classList.add("hidden"); } catch { alert("Ungültige JSON-Datei."); } }; r.readAsText(f);
+      const r = new FileReader(); r.onload = ev => { try { const d = JSON.parse(ev.target.result); if (!d.floors) state.floors = null; state.moebel = d.moebel || {}; state.trennung = d.trennung || {}; state = Object.assign(state, d, { version: APP_VERSION }); ensureFloorsInState(); syncActiveFloorToState(); undoStack = []; clearSelection(); renderFloorTabsDynamic(); updateMetrics(); render(); saveAutosave(); document.getElementById("projectsModal").classList.add("hidden"); } catch { alert("Ungültige JSON-Datei."); } }; r.readAsText(f);
     });
   }
 

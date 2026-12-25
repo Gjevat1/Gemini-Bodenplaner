@@ -4,6 +4,7 @@
   const DEF = { pattern: "wild", angle: 0, len: 128.5, wid: 19.2, pack: 2.22, reserve: 5, gap: 0, dx: 0, dy: 0 };
   const $ = id => document.getElementById(id);
   const num = v => v.toFixed(2).replace(".", ",");
+  const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
   let rooms = [], zoom = 1;
 
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
@@ -25,13 +26,16 @@
     });
   }
 
-  function clip(poly, r) {
-    for (const [k, v, s] of [["x", r.x, 1], ["x", r.x + r.w, -1], ["y", r.y, 1], ["y", r.y + r.h, -1]]) {
-      const out = [];
+  // Raum auf eine Diele (konvexes Viereck) zuschneiden
+  function clip(poly, quad) {
+    const dir = Math.sign(quad.reduce((t, a, i) => { const b = quad[(i + 1) % 4]; return t + a.x * b.y - b.x * a.y; }, 0));
+    for (let e = 0; e < 4; e++) {
+      const q1 = quad[e], q2 = quad[(e + 1) % 4], out = [];
+      const side = p => dir * ((q2.x - q1.x) * (p.y - q1.y) - (q2.y - q1.y) * (p.x - q1.x));
       poly.forEach((a, i) => {
-        const b = poly[(i + 1) % poly.length], ia = (a[k] - v) * s >= 0, ib = (b[k] - v) * s >= 0;
-        if (ia) out.push(a);
-        if (ia !== ib) { const t = (v - a[k]) / (b[k] - a[k]); out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }); }
+        const b = poly[(i + 1) % poly.length], sa = side(a), sb = side(b);
+        if (sa >= 0) out.push(a);
+        if ((sa >= 0) !== (sb >= 0)) { const t = sa / (sa - sb); out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }); }
       });
       poly = out;
       if (!poly.length) break;
@@ -41,7 +45,14 @@
 
   function planks(box, o) {
     const L = o.len, W = o.wid, list = [];
-    if (o.pattern === "herringbone") {
+    if (o.pattern === "chevron") {
+      const cw = L * Math.SQRT1_2, h = W * Math.SQRT2, x0 = box.minX + (o.ox % (2 * cw)), y0 = box.minY + (o.oy % h);
+      for (let k = -3; x0 + k * cw < box.maxX; k++) {
+        const x = x0 + k * cw, up = k % 2 === 0, a = up ? 0 : cw, b = up ? cw : 0;
+        for (let y = y0 - Math.ceil((cw + 2 * h) / h) * h; y < box.maxY + h; y += h)
+          list.push({ pts: [{ x, y: y + a }, { x: x + cw, y: y + b }, { x: x + cw, y: y + b + h }, { x, y: y + a + h }] });
+      }
+    } else if (o.pattern === "herringbone") {
       const n = Math.ceil((box.maxX - box.minX + box.maxY - box.minY + 4 * L) / W), m = Math.ceil((box.maxX - box.minX + box.maxY - box.minY + 4 * L) / L);
       for (let i = -n - 8; i <= n + 8; i++) for (let j = -m - 8; j <= m + 8; j++) {
         const x = box.minX + o.ox + i * W + j * L, y = box.minY + o.oy + i * W - j * L;
@@ -59,36 +70,60 @@
     return list;
   }
 
-  function calc(roomPoly, o) {
+  // Alle gewählten Räume teilen sich ein Raster, so laufen die Bahnen durch
+  function calc(roomPolys, o) {
     const a = o.angle * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
-    const poly = inset(roomPoly, o.gap).map(p => ({ x: p.x * c + p.y * s, y: -p.x * s + p.y * c }));
-    const xs = poly.map(p => p.x), ys = poly.map(p => p.y);
+    const polys = roomPolys.map(r => inset(r, o.gap).map(p => ({ x: p.x * c + p.y * s, y: -p.x * s + p.y * c })));
+    const xs = polys.flat().map(p => p.x), ys = polys.flat().map(p => p.y);
     const box = { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
-    const pieces = [], offcuts = [];
-    let full = 0, used = 0, newForCuts = 0, reused = 0, covered = 0;
+    const pieces = [], offcuts = [], per = polys.map(() => ({ full: 0, cuts: 0, reused: 0, count: 0, net: 0 }));
+    const schraeg = o.pattern === "herringbone" || o.pattern === "chevron", voll = o.len * o.wid;
     const shift = { ...o, ox: o.dx * c + o.dy * s, oy: -o.dx * s + o.dy * c };
-    for (const r of planks(box, shift)) {
-      if (r.x >= box.maxX || r.x + r.w <= box.minX || r.y >= box.maxY || r.y + r.h <= box.minY) continue;
-      const part = clip(poly, r), A = part.length ? area(part) : 0;
-      if (A < 1) continue;
-      covered += A;
-      const px = part.map(p => p.x), py = part.map(p => p.y);
-      const bw = Math.max(...px) - Math.min(...px), bh = Math.max(...py) - Math.min(...py);
-      const cut = A < r.w * r.h - 1, need = r.w >= r.h ? bw : bh;
-      if (!cut) full++;
-      else if (o.pattern !== "herringbone" && need < o.len - 0.5) {
-        offcuts.sort((u, v) => u - v);
-        const i = offcuts.findIndex(l => l >= need);
-        let rest;
-        if (i >= 0) { rest = offcuts.splice(i, 1)[0] - need; reused++; } else { rest = o.len - need; newForCuts++; }
-        if (rest >= 20) offcuts.push(rest);
-      } else newForCuts++;
-      if (cut) used++;
-      pieces.push({ part, cut, need, wid: Math.min(bw, bh) });
+    for (const item of planks(box, shift)) {
+      const quad = item.pts || [{ x: item.x, y: item.y }, { x: item.x + item.w, y: item.y }, { x: item.x + item.w, y: item.y + item.h }, { x: item.x, y: item.y + item.h }];
+      const qx = quad.map(p => p.x), qy = quad.map(p => p.y);
+      if (Math.min(...qx) >= box.maxX || Math.max(...qx) <= box.minX || Math.min(...qy) >= box.maxY || Math.max(...qy) <= box.minY) continue;
+      polys.forEach((poly, room) => {
+        const part = clip(poly, quad), A = part.length ? area(part) : 0;
+        if (A < 1) return;
+        const t = per[room];
+        t.net += A / 10000;
+        const px = part.map(p => p.x), py = part.map(p => p.y);
+        const bw = Math.max(...px) - Math.min(...px), bh = Math.max(...py) - Math.min(...py);
+        const cut = A < voll - 1;
+        const need = item.pts ? Math.min(o.len, bw * Math.SQRT2) : item.w >= item.h ? bw : bh;
+        if (!cut) { t.full++; t.count++; }
+        else {
+          t.cuts++;
+          if (!schraeg && need < o.len - 0.5) {
+            offcuts.sort((u, v) => u - v);
+            const i = offcuts.findIndex(l => l >= need);
+            let rest;
+            if (i >= 0) { rest = offcuts.splice(i, 1)[0] - need; t.reused++; } else { rest = o.len - need; t.count++; }
+            if (rest >= 20) offcuts.push(rest);
+          } else t.count++;
+        }
+        pieces.push({ part, cut, need, wid: Math.min(bw, bh), room });
+      });
     }
-    const count = full + newForCuts, plankM2 = o.len * o.wid / 10000, bought = count * plankM2, net = covered / 10000;
+    const sum = k => per.reduce((t, r) => t + r[k], 0);
+    const count = sum("count"), net = sum("net"), plankM2 = voll / 10000, bought = count * plankM2;
     const packs = Math.ceil(count * (1 + o.reserve / 100) * plankM2 / o.pack - 1e-9);
-    return { pieces, box, full, cuts: used, reused, count, net, bought, waste: bought - net, pct: net ? (bought - net) / net * 100 : 0, packs };
+    return { pieces, per, polys, box, full: sum("full"), cuts: sum("cuts"), reused: sum("reused"), count, net, bought, waste: bought - net, pct: net ? (bought - net) / net * 100 : 0, packs };
+  }
+
+  // Gewählter Raum zuerst, dahinter die zusätzlich angehakten
+  function gruppe() {
+    const r = rooms[$("vlRoom").value];
+    if (!r) return [];
+    const extra = [...document.querySelectorAll("#vlMulti input:checked")].map(i => rooms[i.value]).filter(x => x !== r);
+    return [r, ...extra];
+  }
+
+  function checks(keys) {
+    const main = $("vlRoom").value;
+    $("vlMulti").innerHTML = rooms.map((r, i) => String(i) === main ? "" : `<label style="flex-direction:row;gap:8px;font-size:13px;color:#f8fafc;padding:4px 0"><input type="checkbox" value="${i}" style="width:auto" ${keys.includes(r.key) ? "checked" : ""}>${esc(r.name)} · ${num(r.areaM2)} m²</label>`).join("") || "<small>Kein weiterer Raum im Geschoss.</small>";
+    $("vlMulti").querySelectorAll("input").forEach(i => i.onchange = () => update());
   }
 
   function options() {
@@ -101,6 +136,8 @@
     const r = rooms[$("vlRoom").value], o = { ...DEF, ...(r && load()[r.key]) };
     for (const [id, k] of [["vlPattern", "pattern"], ["vlAngle", "angle"], ["vlLen", "len"], ["vlWid", "wid"], ["vlPack", "pack"], ["vlReserve", "reserve"], ["vlGap", "gap"], ["vlDx", "dx"], ["vlDy", "dy"]]) $(id).value = o[k];
     if (r) $("vlAngle").value = r.richtung;
+    checks(o.with || []);
+    $("vlGroup").open = !!$("vlMulti").querySelector("input:checked");
     update(false);
   }
 
@@ -108,8 +145,16 @@
     const r = rooms[$("vlRoom").value], cv = $("vlCanvas"), ctx = cv.getContext("2d");
     if (!r) { $("vlResult").textContent = "Kein geschlossener Raum in diesem Geschoss. Bitte zuerst Wände zeichnen."; cv.width = cv.height = 0; return; }
     const o = options();
-    if (save) { const all = load(); all[r.key] = o; try { localStorage.setItem(KEY, JSON.stringify(all)); } catch {} }
-    const res = calc(r.poly, o), b = res.box;
+    const group = gruppe();
+    if (save) {
+      const all = load(), keys = group.map(x => x.key);
+      // nicht mehr angehakte Räume aus der Gruppe nehmen
+      for (const old of (all[r.key] && all[r.key].with) || []) if (!keys.includes(old) && all[old]) all[old].with = [old];
+      for (const k of keys) all[k] = { ...o, with: keys };
+      for (const x of group) if (x.richtung !== o.angle) { x.richtung = o.angle; window.__planer.set(x.key, "richtung", o.angle); }
+      try { localStorage.setItem(KEY, JSON.stringify(all)); } catch {}
+    }
+    const res = calc(group.map(x => x.poly), o), b = res.box;
     const W = $("vlView").clientWidth * zoom, k = (W - 16) / (b.maxX - b.minX), H = (b.maxY - b.minY) * k + 16;
     // Plan so drehen, dass er wie der Grundriss liegt
     const a = o.angle * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
@@ -122,14 +167,25 @@
     for (const q of res.pieces) {
       ctx.beginPath(); q.part.map(scr).forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath();
       ctx.fillStyle = q.cut ? "#fdba74" : "#f1e0c2"; ctx.fill(); ctx.strokeStyle = "#92400e"; ctx.lineWidth = 0.7; ctx.stroke();
-      if (q.cut && q.need * sc > 24 && q.wid * sc > 9) {
+      if (q.cut && (zoom > 1.5 || !["herringbone", "chevron"].includes(o.pattern)) && q.need * sc > 24 && q.wid * sc > 9) {
         const m = q.part.reduce((t, p) => ({ x: t.x + p.x / q.part.length, y: t.y + p.y / q.part.length }), { x: 0, y: 0 }), t = scr(m);
         ctx.fillStyle = "#1e293b"; ctx.font = "9px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(Math.round(q.need), t.x, t.y);
       }
     }
+    // Raumumrisse und Namen über den Gesamtplan legen
+    res.polys.forEach((poly, i) => {
+      ctx.beginPath(); poly.map(scr).forEach((p, k) => k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath();
+      ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 2; ctx.stroke();
+      if (group.length > 1) {
+        const t = poly.map(scr), m = { x: t.reduce((u, p) => u + p.x, 0) / t.length, y: t.reduce((u, p) => u + p.y, 0) / t.length };
+        ctx.font = "700 12px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.lineWidth = 4; ctx.strokeStyle = "#fff"; ctx.strokeText(group[i].name, m.x, m.y); ctx.fillStyle = "#0f172a"; ctx.fillText(group[i].name, m.x, m.y);
+      }
+    });
     const rows = [["Verlegefläche", num(res.net) + " m²"], ["Ganze Dielen", res.full], ["Zuschnitte (orange, Länge in cm)", res.cuts],
       ["davon aus Reststücken", res.reused], ["Dielen benötigt", res.count], ["Material ohne Reserve", num(res.bought) + " m²"],
-      ["Verschnitt", `${num(res.waste)} m² (${num(res.pct)} %)`], [`Pakete inkl. ${o.reserve} % Reserve`, res.packs], ["Sockel", num(r.sockelCm / 100) + " lfm"]];
+      ["Verschnitt", `${num(res.waste)} m² (${num(res.pct)} %)`], [`Pakete inkl. ${o.reserve} % Reserve`, res.packs], ["Sockel", num(group.reduce((t, x) => t + x.sockelCm, 0) / 100) + " lfm"]];
+    if (group.length > 1) group.forEach((x, i) => rows.push([`↳ ${esc(x.name)}: ${num(res.per[i].net)} m²`, `${res.per[i].count} Stück`]));
     $("vlResult").innerHTML = rows.map(([n, v]) => `<div><span>${n}</span><strong>${v}</strong></div>`).join("");
     edges(res, o);
   }
@@ -137,7 +193,7 @@
   // Breite der Randreihen (nur gerade Verlegung bei 0° oder 90°)
   function edges(res, o) {
     const el = $("vlEdges");
-    if (o.pattern === "herringbone") { el.textContent = "Fischgrät: verschieben mit den Pfeilen."; return; }
+    if (o.pattern === "herringbone" || o.pattern === "chevron") { el.textContent = "Fischgrät: verschieben mit den Pfeilen."; return; }
     if (o.angle % 90) { el.textContent = "Diagonal: Randbreiten bitte im Plan prüfen."; return; }
     const a = o.angle * Math.PI / 180, c = Math.round(Math.cos(a)), s = Math.round(Math.sin(a)), b = res.box;
     const mod = (v, p) => ((v % p) + p) % p;
@@ -162,8 +218,8 @@
   // Beide gegenüberliegenden Randreihen gleich breit, möglichst nicht schmaler als eine halbe Diele
   function center() {
     const r = rooms[$("vlRoom").value], o = options();
-    if (!r || o.pattern === "herringbone") return;
-    const box = calc(r.poly, o).box, a = o.angle * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+    if (!r || o.pattern === "herringbone" || o.pattern === "chevron") return;
+    const box = calc(gruppe().map(x => x.poly), o).box, a = o.angle * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
     const half = (span, size) => { let rest = span % size; if (rest < 0.05 || rest > size - 0.05) return 0; return (size + rest) / 2; };
     const py = half(box.maxY - box.minY, o.wid), px = o.pattern === "cross" ? half(box.maxX - box.minX, o.len) : 0;
     $("vlDx").value = +(px * c - py * s).toFixed(2);
@@ -195,9 +251,10 @@
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><strong>🪵 Verlegung</strong>
       <span><button id="vlOut">−</button> <button id="vlIn">+</button> <button id="vlClose">Schließen</button></span></div>
     <div class="g"><label>Raum<select id="vlRoom"></select></label>
-      <label>Verlegeart<select id="vlPattern"><option value="wild">Wilder Verband</option><option value="half">Halbversatz (Englisch)</option><option value="third">Drittelversatz</option><option value="cross">Kreuzfuge</option><option value="herringbone">Fischgrät</option></select></label>
+      <label>Verlegeart<select id="vlPattern"><option value="wild">Wilder Verband</option><option value="half">Halbversatz (Englisch)</option><option value="third">Drittelversatz</option><option value="cross">Kreuzfuge</option><option value="herringbone">Fischgrät klassisch</option><option value="chevron">Fischgrät französisch</option></select></label>
       <label>Verlegerichtung<select id="vlAngle"><option value="0">0° waagerecht</option><option value="45">45° diagonal</option><option value="90">90° senkrecht</option><option value="135">135° diagonal</option></select></label>
       ${field("Wandabzug je Seite (cm)", "vlGap")}${field("Diele Länge (cm)", "vlLen")}${field("Diele Breite (cm)", "vlWid")}${field("m² pro Paket", "vlPack")}${field("Reserve (%)", "vlReserve")}</div>
+    <details id="vlGroup" style="margin-bottom:8px"><summary style="padding:6px 0;font-weight:700">➕ Zimmer durchgehend mitverlegen</summary><div id="vlMulti"></div></details>
     <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px">
       <button id="vlLeft">◀</button><button id="vlUp">▲</button><button id="vlDown">▼</button><button id="vlRight">▶</button>
       <select id="vlStep" style="width:auto"><option value="1">1 cm</option><option value="0.5">0,5 cm</option><option value="5">5 cm</option></select>

@@ -39,7 +39,7 @@
   const tool = t => q(`[data-tool="${t}"]`);
   menu("projekt", "📁", "Projekt", [[$("projectName")], [$("btnProjects"), "📂 Projekte / Export"], [$("btnBvhSettings"), "📋 BVH"]]);
   menu("geschoss", "🏢", "Geschoss", [[$("floorTabs")], [q('[data-add-floor="ug"]')], [q('[data-add-floor="og"]')], [$("btnToggleUnderlay")], [$("btnClear"), "🗑 Geschoss leeren"]]);
-  menu("zeichnen", "✏️", "Zeichnen", [[tool("wall")], [tool("door")], [tool("window")], [tool("note")], [$("btnWallSettings"), "↔ Wandstärke"]]);
+  menu("zeichnen", "✏️", "Zeichnen", [[tool("wall")], [tool("door")], [tool("window")], [tool("note")], [$("btnWallSettings"), "↔ Wandstärke"], [$("btnTrenn"), "✂ Trennlinie"]]);
   const select = tool("select");
   select.id = "menu-select"; select.className = "tool-btn"; select.textContent = "👆"; select.title = "Auswahl"; select.setAttribute("aria-label", "Auswahl");
   row.appendChild(select); buttons.select = select; select.addEventListener("click", closeAll);
