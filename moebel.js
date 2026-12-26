@@ -56,6 +56,7 @@
 
   function insert(t, pos) {
     const [name, w, h] = K[t];
+    window.__ansicht?.neuesMoebel();
     if (!M.selecting()) document.querySelector('[data-tool="select"]').click();
     const item = { id: "m" + Date.now(), t: Number(t), name, x: Math.round(pos.x), y: Math.round(pos.y), w, h, rot: 0 };
     M.list().push(item); M.save(); $("mbPick").classList.add("hidden"); select(item);
@@ -143,6 +144,7 @@
   const typ = m => m.t ?? ALT[m.name] ?? Object.keys(K).find(k => K[k][0] === m.name);
 
   function draw(ctx, scale) {
+    if (window.__ansicht?.moebel === false) return;
     for (const m of M.list()) {
       const def = K[typ(m)] || [m.name, 0, 0, "flach"];
       ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(m.rot * Math.PI / 180);
@@ -166,6 +168,8 @@
   document.addEventListener("pointerdown", e => {
     if (e.target !== canvas || drag || !M.selecting()) return;
     $("mbPick").classList.add("hidden");
+    // fest oder ausgeblendet: Finger verschiebt nur den Plan
+    if (window.__ansicht?.fest || window.__ansicht?.moebel === false) return;
     const p = world(e), m = hit(p);
     if (!m) { if (sel) select(null); return; }
     stop(e); drag = { m, id: e.pointerId, dx: m.x - p.x, dy: m.y - p.y };
@@ -189,6 +193,6 @@
   $("mbOk").onclick = () => select(null);
   document.querySelectorAll("[data-tool], [data-floor], [data-add-floor], .floor-bar, #btnSumme, #btnVerlegung, #btnUndo, #btnClear").forEach(el => el.addEventListener("click", () => { select(null); $("mbPick").classList.add("hidden"); }));
 
-  window.__moebel = { draw, extend, open: () => open(null), alle: Object.keys(K).map(Number) };
+  window.__moebel = { draw, extend, open: () => open(null), abwaehlen: () => select(null), alle: Object.keys(K).map(Number) };
   M.render();
 })();

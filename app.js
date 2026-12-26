@@ -788,7 +788,7 @@
     else if (selected) ctx.fillStyle = "rgba(249,115,22,0.30)";
     ctx.fill();
     if (selected) { ctx.strokeStyle = "#f97316"; ctx.lineWidth = 4 / view.scale; ctx.stroke(); }
-    if (effPattern !== "none") {
+    if (effPattern !== "none" && window.__ansicht?.boden !== false) {
       ctx.clip();
       const xs = poly.map(p => p.x), ys = poly.map(p => p.y);
       let minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
@@ -815,9 +815,9 @@
     drawCleanHaloText((rMeta.name || name).trim(), 0, -15 / view.scale, "#475569", 3.5 / view.scale);
     ctx.font = `800 ${Math.max(11.5, 13 / view.scale)}px sans-serif`;
     if (belag) { ctx.save(); ctx.font = `600 ${Math.max(9.5, 10.5 / view.scale)}px sans-serif`; drawCleanHaloText(belag.label, 0, 28 / view.scale, "#334155", 3.5 / view.scale); ctx.restore(); }
-    drawCleanHaloText(`${areaM2.toFixed(2).replace(".", ",")} m²`, 0, 0, "#0f172a", 3.8 / view.scale);
+    if (showAllDimensions) drawCleanHaloText(`${areaM2.toFixed(2).replace(".", ",")} m²`, 0, 0, "#0f172a", 3.8 / view.scale);
     ctx.font = `600 ${Math.max(9.5, 10.5 / view.scale)}px sans-serif`;
-    drawCleanHaloText(`Sockel: ${formatMeters(getRoomSkirtingCm(room))} m¹`, 0, 14 / view.scale, "#c2410c", 3.5 / view.scale);
+    if (showAllDimensions) drawCleanHaloText(`Sockel: ${formatMeters(getRoomSkirtingCm(room))} m¹`, 0, 14 / view.scale, "#c2410c", 3.5 / view.scale);
     ctx.restore();
   }
 
