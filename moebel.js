@@ -38,7 +38,7 @@
     #mbBar button,#mbPick .tab,#mbClose,#bdCard .mbAll{padding:7px 10px;border-radius:6px;border:1px solid #475569;background:#334155;color:#fff}
     #mbPick .tab.on{background:#f97316}
     .mbGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px;margin-top:8px}
-    .mbIcon{aspect-ratio:1;border:1px solid #cbd5e1;border-radius:10px;background-color:#fff;background-image:url(moebel-icons.png);background-size:1000% 800%;padding:0;cursor:pointer}
+    .mbIcon{aspect-ratio:1;border:1px solid #cbd5e1;border-radius:10px;background-color:#fff!important;background-image:url(moebel-icons.png)!important;background-size:1000% 800%!important;padding:0;cursor:pointer}
   </style>`);
   document.body.insertAdjacentHTML("beforeend", `<div id="mbBar" class="hidden"><strong id="mbName" style="flex-basis:100%"></strong>
     <label>B <input id="mbW" type="number" inputmode="numeric"></label><label>T <input id="mbH" type="number" inputmode="numeric"></label> cm

@@ -26,17 +26,12 @@
     P.select(r.key);
     show(head(`${num(r.areaM2)} m² · Sockel ${num(r.sockelCm / 100)} lfm`) +
       `<input id="bdName" type="text" placeholder="Zimmername">
-       <select id="bdBelag"><option value="">Belag wählen …</option>${Object.entries(B).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("")}</select>
-       <select id="bdRichtung"><option value="0">Richtung 0° waagerecht</option><option value="45">Richtung 45° diagonal</option><option value="90">Richtung 90° senkrecht</option><option value="135">Richtung 135° diagonal</option></select>
        <label><input id="bdSockel" type="checkbox"> Sockelleisten mitzählen</label>`);
-    $("bdName").value = r.name; $("bdBelag").value = r.belag; $("bdSockel").checked = r.mitSockel; $("bdRichtung").value = r.richtung;
-    $("bdRichtung").onchange = e => P.set(r.key, "richtung", e.target.value);
+    $("bdName").value = r.name; $("bdSockel").checked = r.mitSockel;
     $("bdName").onchange = e => P.set(r.key, "name", e.target.value.trim());
-    $("bdSockel").parentElement.insertAdjacentHTML("afterend", `<div><button id="bdVerlegen" type="button">🪵 Dieses Zimmer verlegen</button></div>`);
+    $("bdSockel").parentElement.insertAdjacentHTML("afterend", `<div><button id="bdVerlegen" type="button">🪵 Boden &amp; Verlegung</button></div>`);
     $("bdVerlegen").onclick = () => window.__verlegungOpen(r.key);
-    window.__boeden?.extend(card, r, () => showRoom(P.rooms().find(x => x.key === r.key)));
     if (window.__moebel) window.__moebel.extend(card, r, close);
-    $("bdBelag").onchange = e => P.set(r.key, "belag", e.target.value);
     $("bdSockel").onchange = e => P.set(r.key, "sockel", e.target.checked);
   }
 

@@ -59,7 +59,7 @@
 
   let undoStack = [];
   let view = { offsetX: 0, offsetY: 0, scale: 0.85 };
-  let currentTool = "wall";
+  let currentTool = "select";
   let snapEnabled = true;
   let showAllDimensions = true;
   let showFloorUnderlay = true;
@@ -788,7 +788,9 @@
     else if (selected) ctx.fillStyle = "rgba(249,115,22,0.30)";
     ctx.fill();
     if (selected) { ctx.strokeStyle = "#f97316"; ctx.lineWidth = 4 / view.scale; ctx.stroke(); }
-    if (effPattern !== "none" && window.__ansicht?.boden !== false) {
+    const zeigen = window.__ansicht?.boden !== false;
+    if (zeigen && belag && window.__verlegtZeichnen?.(ctx, roomInfo(room), view.scale)) { /* echte Verlegung gezeichnet */ }
+    else if (zeigen && effPattern !== "none") {
       ctx.clip();
       const xs = poly.map(p => p.x), ys = poly.map(p => p.y);
       let minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);

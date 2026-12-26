@@ -134,8 +134,51 @@
       pack: v("vlPack", DEF.pack, 0.1), reserve: v("vlReserve", DEF.reserve, 0), gap: v("vlGap", 0, 0), dx: v("vlDx", 0, -10000), dy: v("vlDy", 0, -10000) };
   }
 
+  // Einstellungen eines Raums: gelten im Fenster und im Grundriss
+  function opts(r) {
+    const b = r && window.__planer.belaege[r.belag], fliese = r && (r.belag === "fliesen" || b?.art === "keramik");
+    return { ...DEF, ...(fliese && { pattern: "cross", len: 60, wid: 30 }), ...(r && load()[r.key]), ...(b?.len && { len: b.len, wid: b.wid }) };
+  }
+
+  function boden() {
+    const box = $("vlBoden"), i = $("vlRoom").value, r = rooms[i]; box.innerHTML = "";
+    if (!r) return;
+    const B = window.__planer.belaege;
+    box.innerHTML = `<label>Belag<select id="bdBelag"><option value="">Belag wählen …</option>${Object.entries(B).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("")}</select></label>`;
+    $("bdBelag").value = r.belag;
+    // Belag gilt für alle angehakten Zimmer
+    const setzen = k => { for (const x of new Set([r, ...gruppe()])) window.__planer.set(x.key, "belag", k); rooms = window.__planer.rooms(); fill(); };
+    $("bdBelag").onchange = e => setzen(e.target.value);
+    window.__boeden?.extend(box, r, () => setzen(window.__planer.rooms().find(x => x.key === r.key).belag));
+  }
+
+  const cache = new Map();
+  window.__verlegtZeichnen = (ctx, r, scale) => {
+    const b = window.__planer.belaege[r.belag];
+    if (!b || b.muster === "none") return false;
+    const o = { ...opts(r), angle: r.richtung };
+    let polys = [r.poly];
+    if ((o.with || []).length > 1) {
+      const g = window.__planer.rooms().filter(x => o.with.includes(x.key));
+      if (g.length > 1) polys = g.map(x => x.poly);
+    }
+    const id = JSON.stringify([polys.map(p => p.map(q => [q.x, q.y])), o]);
+    let pieces = cache.get(id);
+    if (!pieces) {
+      const a = o.angle * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+      pieces = calc(polys, o).pieces.map(q => q.part.map(p => ({ x: p.x * c - p.y * s, y: p.x * s + p.y * c })));
+      if (cache.size > 60) cache.clear();
+      cache.set(id, pieces);
+    }
+    ctx.save(); ctx.clip(); ctx.beginPath();
+    for (const q of pieces) { q.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath(); }
+    ctx.strokeStyle = "rgba(146,64,14,0.45)"; ctx.lineWidth = 0.8 / scale; ctx.stroke(); ctx.restore();
+    return true;
+  };
+
   function fill() {
-    const r = rooms[$("vlRoom").value], b = r && window.__planer.belaege[r.belag], o = { ...DEF, ...(b?.art === "keramik" && { pattern: "cross" }), ...(r && load()[r.key]), ...(b?.len && { len: b.len, wid: b.wid }) };
+    boden();
+    const r = rooms[$("vlRoom").value], o = opts(r);
     for (const [id, k] of [["vlPattern", "pattern"], ["vlAngle", "angle"], ["vlLen", "len"], ["vlWid", "wid"], ["vlPack", "pack"], ["vlReserve", "reserve"], ["vlGap", "gap"], ["vlDx", "dx"], ["vlDy", "dy"]]) $(id).value = o[k];
     if (r) $("vlAngle").value = r.richtung;
     checks(r ? [r.key, ...(o.with || [])] : []);
@@ -156,6 +199,7 @@
       for (const k of keys) all[k] = { ...o, with: keys };
       for (const x of group) if (x.richtung !== o.angle) { x.richtung = o.angle; window.__planer.set(x.key, "richtung", o.angle); }
       try { localStorage.setItem(KEY, JSON.stringify(all)); } catch {}
+      window.__moebelApi.render();
     }
     const res = calc(group.map(x => x.poly), o), b = res.box;
     const W = $("vlView").clientWidth * zoom, k = (W - 16) / (b.maxX - b.minX), H = (b.maxY - b.minY) * k + 16;
@@ -256,6 +300,7 @@
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><strong>🪵 Verlegung</strong>
       <span><button id="vlOut">−</button> <button id="vlIn">+</button> <button id="vlClose">Schließen</button></span></div>
     <details id="vlGroup" open style="margin-bottom:8px"><summary style="padding:6px 0;font-weight:700">Zimmer auswählen</summary><div id="vlMulti"></div></details>
+    <div id="vlBoden" style="margin-bottom:8px"></div>
     <div class="g"><select id="vlRoom" hidden></select>
       <label>Verlegeart<select id="vlPattern"><option value="wild">Wilder Verband</option><option value="half">Halbversatz (Englisch)</option><option value="third">Drittelversatz</option><option value="cross">Kreuzfuge</option><option value="herringbone">Fischgrät klassisch</option><option value="chevron">Fischgrät französisch</option></select></label>
       <label>Verlegerichtung<select id="vlAngle"><option value="0">0° waagerecht</option><option value="45">45° diagonal</option><option value="90">90° senkrecht</option><option value="135">135° diagonal</option></select></label>
