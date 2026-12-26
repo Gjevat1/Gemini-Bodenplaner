@@ -135,7 +135,7 @@
   }
 
   function fill() {
-    const r = rooms[$("vlRoom").value], o = { ...DEF, ...(r && load()[r.key]) };
+    const r = rooms[$("vlRoom").value], b = r && window.__planer.belaege[r.belag], o = { ...DEF, ...(b?.art === "keramik" && { pattern: "cross" }), ...(r && load()[r.key]), ...(b?.len && { len: b.len, wid: b.wid }) };
     for (const [id, k] of [["vlPattern", "pattern"], ["vlAngle", "angle"], ["vlLen", "len"], ["vlWid", "wid"], ["vlPack", "pack"], ["vlReserve", "reserve"], ["vlGap", "gap"], ["vlDx", "dx"], ["vlDy", "dy"]]) $(id).value = o[k];
     if (r) $("vlAngle").value = r.richtung;
     checks(r ? [r.key, ...(o.with || [])] : []);

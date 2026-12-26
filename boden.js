@@ -34,6 +34,7 @@
     $("bdName").onchange = e => P.set(r.key, "name", e.target.value.trim());
     $("bdSockel").parentElement.insertAdjacentHTML("afterend", `<div><button id="bdVerlegen" type="button">🪵 Dieses Zimmer verlegen</button></div>`);
     $("bdVerlegen").onclick = () => window.__verlegungOpen(r.key);
+    window.__boeden?.extend(card, r, () => showRoom(P.rooms().find(x => x.key === r.key)));
     if (window.__moebel) window.__moebel.extend(card, r, close);
     $("bdBelag").onchange = e => P.set(r.key, "belag", e.target.value);
     $("bdSockel").onchange = e => P.set(r.key, "sockel", e.target.checked);

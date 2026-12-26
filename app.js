@@ -208,7 +208,7 @@
   function roomInfo(r) {
     const m = ensureRoomMeta(r), f = activeFloorId;
     return { poly: r.poly, areaM2: r.areaM2, name: m.name || r.name, sockelCm: getRoomSkirtingCm(r), key: roomKey(r), floor: state.floors[f].label,
-      belag: (m.belag && m.belag[f]) || "", mitSockel: !(m.ohneSockel && m.ohneSockel[f]), richtung: (m.richtung && m.richtung[f]) || 0 };
+      belag: (m.belag && BELAEGE[m.belag[f]] && m.belag[f]) || "", mitSockel: !(m.ohneSockel && m.ohneSockel[f]), richtung: (m.richtung && m.richtung[f]) || 0 };
   }
   window.__planer = {
     belaege: BELAEGE,
@@ -800,7 +800,15 @@
         minX = mx - h; maxX = mx + h; minY = my - h; maxY = my + h;
       }
       ctx.strokeStyle = "rgba(180,83,9,0.30)"; ctx.lineWidth = 1.1 / view.scale;
-      if (effPattern === "grid") { for (let y = minY; y <= maxY; y += 40) { ctx.beginPath(); ctx.moveTo(minX, y); ctx.lineTo(maxX, y); ctx.stroke(); } for (let x = minX; x <= maxX; x += 40) { ctx.beginPath(); ctx.moveTo(x, minY); ctx.lineTo(x, maxY); ctx.stroke(); } }
+      if (belag && belag.len && effPattern !== "none") {
+        // eigener Boden im echten Maß: Fliese im Raster, Dielen mit versetzten Stößen
+        const linie = (a, b, c, d) => { ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); };
+        for (let y = minY, i = 0; y <= maxY; y += belag.wid, i++) {
+          linie(minX, y, maxX, y);
+          for (let x = minX + (effPattern === "grid" ? 0 : (i % 3) * belag.len / 3); x <= maxX; x += belag.len) linie(x, y, x, y + belag.wid);
+        }
+      }
+      else if (effPattern === "grid") { for (let y = minY; y <= maxY; y += 40) { ctx.beginPath(); ctx.moveTo(minX, y); ctx.lineTo(maxX, y); ctx.stroke(); } for (let x = minX; x <= maxX; x += 40) { ctx.beginPath(); ctx.moveTo(x, minY); ctx.lineTo(x, maxY); ctx.stroke(); } }
       else if (effPattern === "plank-0") for (let y = minY; y <= maxY; y += 20) { ctx.beginPath(); ctx.moveTo(minX, y); ctx.lineTo(maxX, y); ctx.stroke(); }
       else if (effPattern === "plank-90") for (let x = minX; x <= maxX; x += 20) { ctx.beginPath(); ctx.moveTo(x, minY); ctx.lineTo(x, maxY); ctx.stroke(); }
       else if (effPattern === "plank-45") { const span = (maxX - minX) + (maxY - minY); for (let d = -span; d <= span; d += 25) { ctx.beginPath(); ctx.moveTo(minX + d, minY); ctx.lineTo(minX + d - (maxY - minY), maxY); ctx.stroke(); } }
