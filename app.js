@@ -1,12 +1,12 @@
 /**
  * Aufmaß & Grundriss Planer
- * Version: v032-Gemini
+ * Version: v033-Gemini
  * Erstellt mit Gemini
  * Fixes: Syntaxfehler in segmentIntersectWithTol & findAllClosedRooms behoben,
  *        dynamische Geschosse (UG, EG, 1. OG, 2. OG ...) + sicheres ID-Löschen.
  */
 (() => {
-  const APP_VERSION = "v032-Gemini";
+  const APP_VERSION = "v033-Gemini";
   const SNAP_STEP = 10;
   const GRID_MAJOR = 100;
   const GRID_MINOR = 50;
@@ -216,12 +216,12 @@
     rooms: () => findAllClosedRooms().map(roomInfo),
     allRooms() {
       syncStateToActiveFloor();
-      const keep = activeFloorId, walls = state.walls, openings = state.openings, out = [];
+      const keep = activeFloorId, walls = state.walls, openings = state.openings, namen = state.roomMeta, out = [];
       for (const [id, fl] of Object.entries(state.floors)) {
-        activeFloorId = id; state.walls = fl.walls || []; state.openings = fl.openings || [];
+        activeFloorId = id; state.walls = fl.walls || []; state.openings = fl.openings || []; state.roomMeta = fl.roomMeta || (fl.roomMeta = {});
         out.push(...findAllClosedRooms().map(roomInfo));
       }
-      activeFloorId = keep; state.walls = walls; state.openings = openings;
+      activeFloorId = keep; state.walls = walls; state.openings = openings; state.roomMeta = namen;
       return out;
     },
     select(key) { selectedRoomKey = key; if (key) this.lastKey = key; render(); },
@@ -492,6 +492,57 @@
   }
 
   function findAllClosedRooms() {
+    const rooms = rohRaeume();
+    pflegeNamen(rooms);
+    return rooms;
+  }
+
+  // Namen und Belag bleiben beim Zimmer, auch wenn sich Wände ändern
+  function pflegeNamen(rooms) {
+    const meta = state.roomMeta || (state.roomMeta = {});
+    const keyOf = r => r.poly.map(p => p.k).sort().join("|");
+    const aktuell = new Set(rooms.map(keyOf));
+    const auto = n => /^Raum \d+$/.test(n || "");
+    const kasten = pts => ({ a: Math.min(...pts.map(p => p.x)), b: Math.min(...pts.map(p => p.y)), c: Math.max(...pts.map(p => p.x)), d: Math.max(...pts.map(p => p.y)) });
+    const gleich = (u, v) => {
+      const s = Math.max(0, Math.min(u.c, v.c) - Math.max(u.a, v.a)) * Math.max(0, Math.min(u.d, v.d) - Math.max(u.b, v.b));
+      return s / ((u.c - u.a) * (u.d - u.b) + (v.c - v.a) * (v.d - v.b) - s || 1);
+    };
+    // bester früherer Eintrag an derselben Stelle
+    const vorgaenger = (room, nurBenannt) => {
+      const hier = kasten(room.poly);
+      let best = null, wert = 0.5;
+      for (const [k, m] of Object.entries(meta)) {
+        if (aktuell.has(k) || (nurBenannt && auto(m.name))) continue;
+        const g = gleich(hier, kasten(k.split("|").map(t => { const [x, y] = t.split(",").map(Number); return { x, y }; })));
+        if (g > wert) { wert = g; best = k; }
+      }
+      return best;
+    };
+    const neu = [];
+    for (const room of rooms) {
+      const k = keyOf(room), m = meta[k];
+      // auch früher verlorene Namen zurückholen
+      if (m && !(auto(m.name) && !m.belag)) continue;
+      const alt = vorgaenger(room, !!m);
+      if (alt) { meta[k] = meta[alt]; delete meta[alt]; }
+      else if (!m) neu.push({ k, room });
+    }
+    // kleinste freie Nummer unter den vorhandenen Zimmern
+    const belegt = new Set();
+    const offen = [];
+    for (const k of aktuell) {
+      const m = meta[k];
+      if (!m) continue;
+      if (auto(m.name) && (Number(m.name.slice(5)) > rooms.length || belegt.has(m.name))) offen.push(m);
+      else belegt.add(m.name);
+    }
+    const frei = () => { let n = 1; while (belegt.has(`Raum ${n}`)) n++; belegt.add(`Raum ${n}`); return `Raum ${n}`; };
+    for (const m of offen) m.name = frei();
+    for (const { k } of neu) meta[k] = { name: frei(), fillStyle: "auto", pattern: "inherit", offsetX: 0, offsetY: 0, rotationDeg: 0, material: { category: "none", manufacturer: "Tarkett", customManufacturer: "", model: "", lengthMm: "", widthMm: "", thicknessMm: "", wastePercent: 10, layingPattern: "englisch_parallel" } };
+  }
+
+  function rohRaeume() {
     if (state.walls.length < 3) return [];
     const segments = buildPlanarSegments();
     const adj = new Map();

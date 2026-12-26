@@ -1,5 +1,5 @@
 // Offline-Speicher. Bei jeder neuen Version die Zahl erhöhen.
-const CACHE = "bodenplan-090";
+const CACHE = "bodenplan-091";
 const FILES = ["./", "./index.html", "./app.js", "./style.css", "./verlegung.js", "./boden.js", "./moebel.js", "./moebel-icons.png", "./menu.js", "./trennlinie.js", "./pwa.js", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./icon.svg"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
